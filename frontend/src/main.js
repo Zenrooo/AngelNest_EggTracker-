@@ -57,7 +57,7 @@ try {
 } catch {
   state = emptyState();
   storageError =
-    "Saved demo data could not be loaded or browser storage is unavailable. Existing data has not been overwritten. Reload, or use a demo reset to replace it.";
+    "Saved data could not be loaded or browser storage is unavailable. Existing data has not been overwritten. Reload, or reset data to replace it.";
 }
 
 const field = (label, name, type = "number", attrs = "", value = "") =>
@@ -158,7 +158,7 @@ function inventory(t) {
 }
 
 function sales() {
-  return `<div class="work-grid"><section class="panel form-panel"><h2>Record a tray sale</h2><p>Prices entered here are illustrative demo values.</p><form id="sale-form" novalidate>${dateField()}${select("Egg size", "size", SIZES)}${field("Trays sold", "trays", "number", 'min="1" max="1000000" step="1"', "1")}${field("Price per tray (₱)", "price", "number", 'min="0.01" max="1000000" step="0.01" inputmode="decimal"', "210.00")}<p class="stock-hint" id="sale-stock"></p><div class="calculation"><span>Sale total</span><output id="sale-total">${php(21000)}</output></div>${feedback()}<button class="button primary" type="submit">Save sale</button></form></section>
+  return `<div class="work-grid"><section class="panel form-panel"><h2>Record a tray sale</h2><form id="sale-form" novalidate>${dateField()}${select("Egg size", "size", SIZES)}${field("Trays sold", "trays", "number", 'min="1" max="1000000" step="1"', "1")}${field("Price per tray (₱)", "price", "number", 'min="0.01" max="1000000" step="0.01" inputmode="decimal"', "210.00")}<p class="stock-hint" id="sale-stock"></p><div class="calculation"><span>Sale total</span><output id="sale-total">${php(21000)}</output></div>${feedback()}<button class="button primary" type="submit">Save sale</button></form></section>
     <section class="panel"><div class="panel-heading"><div><h2>Sales history</h2><p>Recorded sales deduct available full trays</p></div></div>${table(
       ["Date", "Size", "Trays", "Price / tray", "Total"],
       events("sale").map((e) => [
@@ -189,7 +189,7 @@ function render() {
     ? location.hash.slice(1)
     : "dashboard";
   const t = summary(state);
-  document.title = `${pages[page]} | EggTrack Demo`;
+  document.title = `${pages[page]} | EggTrack`;
   root.innerHTML = `<a class="skip" href="#main-content">Skip to content</a><aside class="sidebar"><div class="sidebar-header"><a class="brand" href="#dashboard">EggTrack<small>Golden Nest Poultry Farm</small></a><button class="nav-toggle" type="button" data-action="toggle-nav" aria-expanded="false" aria-controls="main-navigation" aria-label="Toggle navigation"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div><nav id="main-navigation" aria-label="Main navigation">${Object.entries(
     pages,
   )
@@ -199,12 +199,12 @@ function render() {
     )
     .join("")}</nav></aside>
     <div class="workspace"><header class="topbar"><div><h1>${pages[page]}</h1>${page === "dashboard" ? "<p>Overview of farm operations</p>" : ""}</div>${page === "dashboard" ? '<a class="button primary" href="#production">Record Production</a>' : ""}</header>
-    <main id="main-content" tabindex="-1"><div class="demo-banner"><p>Demo mode — Data is stored locally.</p><button type="button" class="text-button" data-action="reset">Reset Demo Data</button></div>
+    <main id="main-content" tabindex="-1"><div class="storage-bar"><p>Saved in this browser.</p><button type="button" class="text-button" data-action="reset">Reset data</button></div>
     ${storageError ? `<div class="storage-error" role="alert">${esc(storageError)}</div>` : ""}
     ${notice ? `<div class="notice" role="status">${esc(notice)}</div>` : ""}
     ${{ dashboard, production, inventory, sales, expenses }[page](t)}
-    <footer><span>${state.events.length} demo transactions · All dates</span><span>${storageError ? "Storage needs attention" : "Stored on this device"} · No real farm records</span></footer></main></div>
-    <dialog id="reset-dialog" aria-labelledby="reset-title"><h2 id="reset-title">Reset demo data</h2><p>This replaces EggTrack demo transactions in this browser only. Choose sample records or an empty workspace for the 95-egg walkthrough.</p><div class="dialog-actions"><button class="button primary" data-reset="sample">Restore sample data</button><button class="button secondary" data-reset="empty">Start empty demo</button><button class="text-button" data-action="cancel-reset">Cancel</button></div><p class="form-feedback" role="alert"></p></dialog>`;
+    <footer><span>${state.events.length} transactions</span><span>${storageError ? "Storage needs attention" : "All dates"}</span></footer></main></div>
+    <dialog id="reset-dialog" aria-labelledby="reset-title"><h2 id="reset-title">Reset data</h2><p>Start over to clear all transactions saved in this browser, or replace them with sample records. This cannot be undone.</p><div class="dialog-actions"><button class="button primary" data-reset="empty">Start over</button><button class="button secondary" data-reset="sample">Load sample records</button><button class="text-button" data-action="cancel-reset">Cancel</button></div><p class="form-feedback" role="alert"></p></dialog>`;
   updateCalculations();
 }
 
@@ -308,8 +308,8 @@ root.addEventListener("click", (event) => {
       storageError = "";
       notice =
         target.dataset.reset === "sample"
-          ? "Sample demo data restored."
-          : "Empty demo ready. Start by recording 95 Large eggs.";
+          ? "Sample records loaded."
+          : "All transactions cleared. Ready for new records.";
       render();
     } catch {
       dialog.querySelector(".form-feedback").textContent =
@@ -335,7 +335,7 @@ window.addEventListener("hashchange", () => {
 window.addEventListener("storage", (event) => {
   if (event.key === STORAGE_KEY || event.key === null) {
     storageError =
-      "Demo data changed in another tab. Reload this page to use the latest records before saving.";
+      "Data changed in another tab. Reload this page to use the latest records before saving.";
     render();
   }
 });

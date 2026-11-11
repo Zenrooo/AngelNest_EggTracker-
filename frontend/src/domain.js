@@ -58,7 +58,7 @@ function date(value) {
 
 function safeTotal(value) {
   if (!Number.isSafeInteger(value))
-    throw new Error("This transaction exceeds the supported demo total.");
+    throw new Error("This transaction exceeds the supported total.");
   return value;
 }
 
@@ -173,7 +173,7 @@ export function validateState(value) {
     !Array.isArray(value.events) ||
     value.events.length > 50_000
   )
-    throw new Error("Unsupported or invalid saved demo data.");
+    throw new Error("Unsupported or invalid saved data.");
   const ids = new Set();
   const events = value.events.map((event) => {
     if (

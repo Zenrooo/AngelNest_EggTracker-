@@ -17,14 +17,14 @@ export function createRepository(storage) {
       const current = storage.getItem(STORAGE_KEY);
       if (!replace && current !== baseline)
         throw new Error(
-          "Demo data changed in another tab. Reload this page before saving.",
+          "Data changed in another tab. Reload this page before saving.",
         );
       const serialized = JSON.stringify(validateState(state));
       try {
         storage.setItem(STORAGE_KEY, serialized);
       } catch {
         throw new Error(
-          "Could not save demo data. Browser storage may be full or disabled. This transaction was not saved.",
+          "Could not save data. Browser storage may be full or disabled. This transaction was not saved.",
         );
       }
       baseline = serialized;

@@ -182,5 +182,5 @@ test("storage failure and stale tab saves do not silently overwrite data", () =>
     },
   });
   failing.load();
-  assert.throws(() => failing.save(original), /Could not save demo data/);
+  assert.throws(() => failing.save(original), /Could not save data/);
 });
