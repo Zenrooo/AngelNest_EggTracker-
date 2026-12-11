@@ -4,14 +4,25 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "scripts": {
-    "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "start": "node --use-system-ca src/server.js",
+    "defense": "node scripts/serve-defense.js",
+    "dev": "node --use-system-ca --watch src/server.js",
+    "test": "node --test",
+    "verify:customers": "node --test integration/customers.js",
+    "verify:employees": "node --test integration/employees.js",
+    "verify:invitations": "node --test integration/invitations.js",
+    "verify:database": "node scripts/verify-database.js",
+    "verify:pool": "node --use-system-ca --test integration/pool-transactions.js",
+    "verify:final": "node --use-system-ca scripts/verify-final-persistence.js",
+    "verify:postman": "node --use-system-ca scripts/verify-final-newman.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "dotenv": "^18.0.9",
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "pg": "8.23.1"
   }
 }
