@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canViewCustomers, canManageCustomers, customerErrors, customerPatch } from '../src/customers.js';
+import { canViewCustomers, canManageCustomers, customerErrors, customerPatch, saleLines, accountErrors } from '../src/customers.js';
 
 test('customer navigation and management permissions match the backend contract', () => {
   for (const role of ['Farm Manager', 'Sales Staff']) {
@@ -27,4 +27,16 @@ test('customer corrections send only changed fields and clear contact explicitly
   assert.deepEqual(customerPatch(original,{customer_name:'  Customer ',contact_no:'09000000000'}), {});
   assert.deepEqual(customerPatch(original,{customer_name:'Correction',contact_no:'09000000000'}), {customer_name:'Correction'});
   assert.deepEqual(customerPatch(original,{customer_name:'Customer',contact_no:''}), {contact_no:null});
+});
+
+test('saleLines lists each egg size and quantity of a sale', () => {
+  assert.equal(saleLines([{ size_id: 'S', quantity: 20 }, { size_id: 'M', quantity: 30 }]), 'S × 20, M × 30');
+  assert.equal(saleLines(undefined), '');
+});
+
+test('accountErrors requires a valid email and a 10 to 72 character password', () => {
+  assert.deepEqual(accountErrors({ email: 'a@b.ph', password: 'long-enough-1' }), {});
+  assert.ok(accountErrors({ email: 'nope', password: 'long-enough-1' }).email);
+  assert.ok(accountErrors({ email: 'a@b.ph', password: 'short' }).password);
+  assert.ok(accountErrors({ email: 'a@b.ph', password: 'x'.repeat(73) }).password);
 });

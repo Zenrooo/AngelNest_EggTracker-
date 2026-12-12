@@ -14,6 +14,8 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(url),
       'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(key),
     },
+    // Two pages: index.html (staff app) and customer.html (customer sign-in and portal).
+    build: { rollupOptions: { input: { main: 'index.html', customer: 'customer.html', store: 'store.html' } } },
     server: { proxy: { '/api': 'http://127.0.0.1:3000' } },
     preview: { proxy: { '/api': 'http://127.0.0.1:3000' } },
   };

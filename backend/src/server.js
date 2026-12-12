@@ -1,5 +1,5 @@
 import { loadEnvironment, projectRoot } from './env.js';
-import { finalDatabase, createFinalApp, supabaseAuth } from './final-api.js';
+import { finalDatabase, createFinalApp, supabaseAuth, supabaseAdmin } from './final-api.js';
 
 
 const env = loadEnvironment();
@@ -12,7 +12,7 @@ let database, auth;
 try { auth = supabaseAuth(env); database = finalDatabase(env, projectRoot); }
 catch (error) { console.error(error.message); process.exit(1); }
 // Bind locally; serve the frontend through the same-origin development proxy.
-const server = createFinalApp(database, auth).listen(port, '127.0.0.1', () => {
+const server = createFinalApp(database, auth, supabaseAdmin(env)).listen(port, '127.0.0.1', () => {
   console.log(`EggTrack API running at http://127.0.0.1:${port}`);
 });
 server.on('error', async () => {

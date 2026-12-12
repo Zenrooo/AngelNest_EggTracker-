@@ -1,4 +1,4 @@
-import { escapeHtml as esc, setBusy, showStatus, renderError } from './ui.js';
+import { escapeHtml as esc, formatPeso, setBusy, showStatus, renderError } from './ui.js';
 
 export const canViewCustomers = role => ['Farm Manager', 'Sales Staff', 'Accountant'].includes(role);
 export const canManageCustomers = role => ['Farm Manager', 'Sales Staff'].includes(role);
@@ -9,6 +9,15 @@ export function customerErrors(data) {
     errors.customer_name = 'Enter a name of 1 to 50 characters without control characters.';
   const contact = data.contact_no || '';
   if (contact && !/^09\d{9}$/.test(contact)) errors.contact_no = 'Enter 11 digits beginning with 09, or leave blank.';
+  return errors;
+}
+export const saleLines = lines => (lines || []).map(line => `${line.size_id} × ${line.quantity}`).join(', ');
+export function accountErrors(data) {
+  const errors = {};
+  const email = (data.email || '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) errors.email = 'Enter a valid email address.';
+  const password = data.password || '';
+  if (password.length < 10 || password.length > 72) errors.password = 'Use 10 to 72 characters.';
   return errors;
 }
 export function customerPatch(original, data) {
@@ -71,6 +80,36 @@ export function mountCustomers(host, api, role) {
     catch (error) { list.textContent = error.message; list.setAttribute('role', 'alert'); }
   });
   host.querySelector('[data-clear-search]').addEventListener('click', () => { search.reset(); query = ''; list.removeAttribute('role'); void load(); });
+  async function loadAccount(id, ticket) {
+    const box = host.querySelector('[data-customer-account]');
+    try {
+      const { account } = await api('/customers/' + encodeURIComponent(id) + '/account');
+      if (disposed || ticket !== detailVersion) return;
+      if (account) { box.innerHTML = `<p>This customer signs in with <strong>${esc(account.login_email)}</strong>.</p><p class="helper">Forgotten password? Ask the farm administrator to reset it in Supabase.</p>`; return; }
+      box.innerHTML = `<form id="customer-account" novalidate><div class="field"><label for="account-email">Customer email</label><input id="account-email" name="email" type="email" autocomplete="off" required></div><div class="field"><label for="account-password">Temporary password (10 to 72 characters)</label><input id="account-password" name="password" type="text" autocomplete="off" required></div><p class="form-feedback" role="status" tabindex="-1"></p><button class="button primary" type="submit">Create customer login</button></form>`;
+      box.querySelector('form').addEventListener('submit', event => createAccount(event, id, box));
+    } catch (error) { if (!disposed && ticket === detailVersion) renderError(box, error.message, () => loadAccount(id, ticket)); }
+  }
+  async function createAccount(event, id, box) {
+    event.preventDefault(); event.stopPropagation();
+    const form = event.target, region = form.querySelector('.form-feedback'), button = form.querySelector('button');
+    const data = Object.fromEntries(new FormData(form)), errors = accountErrors(data);
+    if (Object.keys(errors).length) { showStatus(region, 'error', Object.values(errors)[0]); return; }
+    setBusy(button, true); showStatus(region, 'status', '');
+    try {
+      const { account } = await api('/customers/' + encodeURIComponent(id) + '/account', { method: 'POST', body: JSON.stringify({ email: data.email.trim(), password: data.password }) });
+      if (disposed) return;
+      box.innerHTML = `<p role="status">Login created for <strong>${esc(account.login_email)}</strong>. Give the customer this email and the temporary password. They sign in at the Customer sign-in page and can change the password there.</p>`;
+    } catch (error) { if (!disposed) { showStatus(region, 'error', error.message); setBusy(button, false); } }
+  }
+  async function loadHistory(id, ticket) {
+    const box = host.querySelector('[data-customer-history]');
+    try {
+      const { sales } = await api('/customers/' + encodeURIComponent(id) + '/sales');
+      if (disposed || ticket !== detailVersion) return;
+      box.innerHTML = sales.length ? `<div class="table-wrap" role="region" aria-label="Purchase history" tabindex="0"><table><thead><tr><th scope="col">Sale ID</th><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Eggs sold</th><th scope="col">Total</th></tr></thead><tbody>${sales.map(sale => `<tr><td>${esc(sale.sale_no)}</td><td>${esc(sale.sale_date)}</td><td>${esc(sale.sale_type)}</td><td>${esc(saleLines(sale.lines))}</td><td>${esc(formatPeso(sale.total_amount))}</td></tr>`).join('')}</tbody></table></div><p class="history-count">${sales.length} ${sales.length === 1 ? 'sale' : 'sales'}</p>` : '<p class="empty">No purchases recorded for this customer yet.</p>';
+    } catch (error) { if (!disposed && ticket === detailVersion) renderError(box, error.message, () => loadHistory(id, ticket)); }
+  }
   async function open(id) {
     if (saving) return;
     const ticket = ++detailVersion;
@@ -82,9 +121,11 @@ export function mountCustomers(host, api, role) {
       const { customer } = await api('/customers/' + encodeURIComponent(id));
       if (disposed || ticket !== detailVersion) return;
       current = customer;
-      detail.innerHTML = `<p class="helper">${esc(id)}</p><form id="customer-edit" novalidate>${fields('customer-edit', customer)}${status}<button class="button primary" type="submit">Save corrections</button></form>`;
+      detail.innerHTML = `<p class="helper">${esc(id)}</p><form id="customer-edit" novalidate>${fields('customer-edit', customer)}${status}<button class="button primary" type="submit">Save corrections</button></form><section class="customer-history" aria-labelledby="customer-history-title"><h3 id="customer-history-title">Purchase history</h3><div data-customer-history><p role="status">Loading purchases…</p></div></section><section class="customer-account" aria-labelledby="customer-account-title"><h3 id="customer-account-title">Customer login</h3><div data-customer-account><p role="status">Checking login…</p></div></section>`;
       detail.querySelector('input').focus();
       detail.querySelector('form').addEventListener('submit', saveEdit);
+      void loadHistory(id, ticket);
+      void loadAccount(id, ticket);
     } catch (error) { if (!disposed && ticket === detailVersion) renderError(detail, error.message, () => open(id)); }
   }
   host.addEventListener('click', event => {

@@ -30,6 +30,8 @@
 .employee-profile { margin-top: 24px; }
 .employee-profile form { max-width: 560px; }
 .customer-profile form { max-width: 480px; }
+.customer-history { margin-top: 24px; }
+.customer-history h3 { margin-bottom: 12px; font-size: 16px; font-weight: 600; }
 .customer-picker { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 12px; min-width: 0; }
 .customer-picker legend { padding: 0 6px; font-weight: 600; }
 .customer-picker select { width: 100%; max-width: 100%; margin: 8px 0; }
@@ -176,3 +178,10 @@ form > .button { justify-self: start; }
   .work-grid,.dashboard-grid { grid-template-columns: minmax(0,1fr); }
 }
 @media (prefers-reduced-motion: reduce) { *,*::before,*::after { transition: none !important; scroll-behavior: auto !important; } }
+.customer-portal { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
+.customer-portal .panel { margin-bottom: 20px; }
+.customer-details { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; margin: 0; }
+.customer-details dt { color: var(--color-muted); }
+.customer-details dd { margin: 0; overflow-wrap: anywhere; }
+.customer-account { margin-top: 24px; }
+.customer-account h3 { margin-bottom: 12px; font-size: 16px; font-weight: 600; }

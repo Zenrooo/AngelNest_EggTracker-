@@ -158,6 +158,12 @@ export function farmRouter(db) {
     if(!row)throw error(404,'Customer not found.');
     res.json({customer:row});
   });
+  // Customer-Sale is 1:M in the data model: list the sales recorded for one customer.
+  r.get('/customers/:customerId/sales',readSales,async(req,res)=>{
+    const exists=(await db.query('SELECT 1 FROM public.customer WHERE customer_id=$1',[req.params.customerId])).rowCount;
+    if(!exists)throw error(404,'Customer not found.');
+    res.json({sales:(await db.query(saleSql+' WHERE s.customer_id=$1 GROUP BY s.sale_no ORDER BY s.sale_date DESC,s.sale_no LIMIT 200',[req.params.customerId])).rows});
+  });
   r.post('/customers',salesRole,async(req,res)=>{
     const values=customerValues(req.body,true);
     const row=await db.write(async client=>{

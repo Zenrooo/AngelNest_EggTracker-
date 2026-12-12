@@ -1,4 +1,5 @@
 import { farmRouter } from './farm-routes.js';
+import { customerPortalRouter, customerAccountRouter } from './customer-portal.js';
 import { employeeRouter, employeePositions } from './employee-routes.js';
 import express from 'express';
 import pg from 'pg';
@@ -25,7 +26,7 @@ export function finalDatabase(env, root) {
     close: () => pool.end(),
   };
 }
-export function createFinalApp(db, auth) {
+export function createFinalApp(db, auth, admin = null) {
   const app = express();
   app.disable('x-powered-by');
   // Loopback deployment, same-origin Vite proxy; no permissive CORS or proxy trust.
@@ -41,6 +42,16 @@ export function createFinalApp(db, auth) {
     next();
   });
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', application: 'EggTrack', mode: 'persistent' }));
+  // Public egg storefront: registered before any auth check so visitors need no account.
+  // Exposes only prices and whole trays available, never raw stock, staff or sales data.
+  app.get('/api/public/catalog', async (_req, res) => res.json({ catalog: (await db.query(`SELECT s.size_id, s.size_name,
+      s.unit_price::text AS unit_price, (s.unit_price * 30)::numeric(10,2)::text AS tray_price,
+      COALESCE(i.available_stock, 0) / 30 AS trays_available
+    FROM public.egg_size s LEFT JOIN LATERAL (SELECT available_stock FROM public.inventory
+      WHERE size_id = s.size_id ORDER BY inventory_date DESC LIMIT 1) i ON true
+    ORDER BY s.unit_price, s.size_id`)).rows }));
+  // Customer portal: its own token check, so it must come before the staff-only check below.
+  app.use('/api/customer', customerPortalRouter(db, auth));
   app.use('/api', async (req, res, next) => {
     const match = /^Bearer ([^\s]{20,8192})$/.exec(req.get('authorization') || '');
     if (!match) return fail(res, 401, 'UNAUTHORIZED', 'Sign in with your Supabase account.');
@@ -128,6 +139,7 @@ export function createFinalApp(db, auth) {
     if(!removed)return fail(res,404,'EXPENSE_NOT_FOUND','Expense not found.');
     res.status(204).end();
   });
+  app.use('/api', customerAccountRouter(db, admin));
   app.use('/api', farmRouter(db));
   app.use('/api', (_req, res) => fail(res, 404, 'NOT_FOUND', 'API route not found.'));
   app.use((error, _req, res, _next) => {
@@ -145,4 +157,10 @@ export function supabaseAuth(env) {
   const key = env.SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key || new URL(url).protocol !== 'https:') throw new Error('Set the Supabase HTTPS URL and publishable key.');
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }).auth;
+}
+// Server-only. Returns null (customer logins disabled) when SUPABASE_SECRET_KEY is not set.
+export function supabaseAdmin(env) {
+  const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!env.SUPABASE_SECRET_KEY || !url || new URL(url).protocol !== 'https:') return null;
+  return createClient(url, env.SUPABASE_SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }).auth.admin;
 }
