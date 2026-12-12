@@ -1,6 +1,13 @@
 import { farmRouter } from './farm-routes.js';
 import { employeeRouter, employeePositions } from './employee-routes.js';
 import express from 'express';
+import {verifySupabaseSession} from './session.js';
+import {invitationRouter} from './invitation-routes.js';
+import {registrationRouter} from './registration-routes.js';
+import {corsMiddleware} from './host-routing.js';
+import {nosqlRouter} from './nosql.js';
+import {customerRouter} from './customer-routes.js';
+import {staffOrderRouter} from './order-routes.js';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import { randomInt } from 'node:crypto';
@@ -25,9 +32,10 @@ export function finalDatabase(env, root) {
     close: () => pool.end(),
   };
 }
-export function createFinalApp(db, auth) {
+export function createFinalApp(db, auth, {invitations = {},registrations = {},corsOrigins=[],nosql=null} = {}) {
   const app = express();
   app.disable('x-powered-by');
+  if(corsOrigins.length)app.use('/api',corsMiddleware(corsOrigins));
   // Loopback deployment, same-origin Vite proxy; no permissive CORS or proxy trust.
   const requests = new Map();
   app.use((req, res, next) => {
@@ -41,18 +49,13 @@ export function createFinalApp(db, auth) {
     next();
   });
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', application: 'EggTrack', mode: 'persistent' }));
-  app.use('/api', async (req, res, next) => {
-    const match = /^Bearer ([^\s]{20,8192})$/.exec(req.get('authorization') || '');
-    if (!match) return fail(res, 401, 'UNAUTHORIZED', 'Sign in with your Supabase account.');
-    let result;
-    try { result = await auth.getUser(match[1]); }
-    catch { return fail(res, 503, 'AUTH_UNAVAILABLE', 'Authentication service is unavailable.'); }
-    if (result.error?.name === 'AuthRetryableFetchError' || result.error?.status >= 500)
-      return fail(res, 503, 'AUTH_UNAVAILABLE', 'Authentication service is unavailable.');
-    if (result.error || !result.data?.user) return fail(res, 401, 'UNAUTHORIZED', 'Your session is invalid or expired. Sign in again.');
+  app.use('/api', invitationRouter(db,auth,invitations));
+  app.use('/api', registrationRouter(db,auth,registrations));
+  app.use('/api/customer', customerRouter(db,auth));
+  app.use('/api', verifySupabaseSession(auth), async (req, res, next) => {
     const { rows } = await db.query(`SELECT e.employee_id, e.fname, e.lname, e.position, e.status
       FROM public.employee_auth_link l JOIN public.employee e ON e.employee_id=l.employee_id
-      WHERE l.auth_user_id=$1`, [result.data.user.id]);
+      WHERE l.auth_user_id=$1`, [req.authUser.id]);
     if (rows.length !== 1 || rows[0].status !== 'Active' || !allowedRoles.includes(rows[0].position))
       return fail(res, 403, 'EMPLOYEE_ACCESS_DENIED', 'An active linked employee account is required.');
     req.employee = rows[0];
@@ -61,6 +64,8 @@ export function createFinalApp(db, auth) {
   const permit = resource => (req, res, next) => roles[resource].includes(req.employee.position)
     ? next() : fail(res, 403, 'FORBIDDEN', 'Your employee role cannot perform this operation.');
   app.get('/api/users/me', (req, res) => res.json({ employee: req.employee }));
+  app.use('/api/staff/orders', staffOrderRouter(db));
+  if(nosql)app.use('/api/nosql',nosqlRouter(nosql));
   app.use(['/api/users', '/api/employees'], permit('users'), employeeRouter(db));
   app.get('/api/egg-sizes', async (_req, res) => res.json({ eggSizes: (await db.query('SELECT size_id,size_name,unit_price FROM public.egg_size ORDER BY size_id')).rows }));
   app.get('/api/production', async (_req, res) => res.json({ production: (await db.query('SELECT p.production_id,p.production_date::text,p.employee_id,d.size_id,d.quantity FROM public.production p JOIN public.production_detail d USING(production_id) ORDER BY p.production_date DESC,p.production_id LIMIT 1000')).rows }));

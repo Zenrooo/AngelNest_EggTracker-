@@ -139,6 +139,17 @@ form > .button { justify-self: start; }
 .login-brand p { font-size: 13px; margin-top: 4px; }
 .login-card h1 { margin-bottom: 24px; }
 .login-card form > .button { width: 100%; }
+.employee-invitation { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--color-border); overflow-wrap: anywhere; }
+.employee-invitation h3 { margin-bottom: 12px; }
+.employee-invitation .inline-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.employee-invitation form { margin-top: 16px; }
+[data-registration-content] > p { margin: 12px 0; }
+[data-registration-exit] { margin-top: 16px; }
+[data-registration-review] > .button { margin-bottom: 12px; }
+[data-review-detail]:not(:empty) { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--color-border); }
+[data-review-detail] .inline-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+[data-registration-review] table { min-width: 560px; }
+[data-registration-review] td:last-child { min-width: 140px; }
 .login-footer { margin-top: 24px; font-size: 13px; }
 .password-field { position: relative; }
 .password-field input { padding-right: 64px; }
@@ -176,3 +187,48 @@ form > .button { justify-self: start; }
   .work-grid,.dashboard-grid { grid-template-columns: minmax(0,1fr); }
 }
 @media (prefers-reduced-motion: reduce) { *,*::before,*::after { transition: none !important; scroll-behavior: auto !important; } }
+
+/* Customer portal and order workflow share the staff dashboard design tokens. */
+.portal-shell { min-height: 100dvh; background: var(--color-background); }
+.portal-header { min-height: 76px; padding: 14px max(24px,calc((100vw - 1120px)/2)); display:flex; align-items:center; justify-content:space-between; gap:20px; background:var(--color-surface); border-bottom:1px solid var(--color-border); }
+.portal-account { display:flex; align-items:center; gap:16px; font-size:14px; }
+.portal-main { width:min(1120px,calc(100% - 48px)); margin:0 auto; padding:32px 0 24px; }
+.portal-welcome { padding:30px; margin-bottom:28px; border-radius:var(--radius-md); background:var(--color-primary); color:white; }
+.portal-welcome p { color:rgba(255,255,255,.82); margin-top:8px; }
+.portal-welcome h1 { font-size:clamp(26px,4vw,36px); margin-top:6px; }
+.eyebrow { font-size:11px; letter-spacing:.12em; font-weight:700; }
+.portal-section { padding:22px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-md); min-width:0; }
+.portal-section h2 { margin-bottom:8px; }
+.section-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; }
+.product-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:16px; }
+.product-card { overflow:hidden; border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-surface); }
+.product-visual { min-height:110px; display:grid; place-items:center; background:var(--color-soft); }
+.egg-mark { width:54px; height:68px; display:grid; place-items:center; border-radius:50% 50% 46% 46%; background:#fff; border:1px solid #e6d9bd; color:var(--color-primary); font-size:11px; font-weight:700; box-shadow:0 5px 12px #17356b14; }
+.product-info { padding:16px; }
+.product-info h3 { font-size:16px; }
+.product-price { margin-top:8px; font-size:20px; font-weight:700; color:var(--color-primary); }
+.product-price small { font-size:12px; font-weight:400; color:var(--color-muted); }
+.product-info .helper { margin:6px 0 14px; }
+.portal-order-layout { display:grid; grid-template-columns:minmax(260px,.85fr) minmax(0,1.15fr); gap:22px; margin-top:24px; align-items:start; }
+.order-box form { margin-top:18px; }
+.cart-line,.cart-total { display:flex; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid var(--color-border); font-size:14px; }
+.cart-total { border-top:1px solid var(--color-border); border-bottom:0; font-weight:700; }
+.customer-orders,.staff-order-list { display:grid; gap:12px; }
+.customer-order,.staff-order { border:1px solid var(--color-border); border-radius:var(--radius-sm); padding:16px; min-width:0; }
+.order-topline,.staff-order-heading,.staff-order-bottom,.orders-heading { display:flex; justify-content:space-between; align-items:center; gap:14px; }
+.customer-order ul,.staff-order ul { margin:12px 0; padding-left:20px; font-size:14px; }
+.customer-order li,.staff-order li { margin:5px 0; }
+.status-pill { display:inline-flex; align-items:center; border-radius:999px; padding:5px 10px; background:var(--color-soft); color:var(--color-text); font-size:12px; font-weight:600; white-space:nowrap; }
+.status-pill.pending { background:#fff4d8; color:#805900; }
+.status-pill.confirmed { background:#e7f0ff; color:#17356b; }
+.status-pill.rejected { background:#fde9e7; color:#9a2e25; }
+.status-pill.completed { background:#e5f5eb; color:#17633a; }
+.staff-order-heading p { margin-top:5px; color:var(--color-text); font-size:14px; }
+.staff-order-heading small { display:block; margin-top:4px; color:var(--color-muted); }
+.staff-order-bottom { border-top:1px solid var(--color-border); padding-top:12px; }
+.order-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.order-actions .button { min-height:36px; }
+.portal-footer { padding:28px 0 8px; text-align:center; color:var(--color-muted); font-size:12px; }
+@media(max-width:760px){.portal-header{padding:12px 16px}.portal-main{width:calc(100% - 28px);padding-top:18px}.portal-order-layout{grid-template-columns:1fr}.portal-welcome{padding:22px}.portal-account{gap:8px}.portal-account>span{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.staff-order-heading,.staff-order-bottom{align-items:flex-start;flex-direction:column}.order-actions{width:100%}}
+
+.portal-section textarea { width:100%; min-height:84px; padding:10px 12px; border:1px solid var(--color-input-border); border-radius:var(--radius-sm); font:inherit; resize:vertical; }

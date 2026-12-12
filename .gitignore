@@ -7,6 +7,18 @@ node_modules/
 !.env.example
 !**/.env.example
 
+# Machine-local certificates and API client state may contain credentials
+backend/certs/
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+.postman/
+postman/environments/
+postman/globals/
+*.postman_environment.json
+
 # Generated files and local tooling
 dist/
 build/

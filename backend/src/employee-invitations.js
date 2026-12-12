@@ -1,3 +1,4 @@
+import {hasCustomerAccount} from './customer-portal.js';
 import {randomUUID} from 'node:crypto';
 import {employeePositions} from './employee-routes.js';
 
@@ -21,8 +22,8 @@ function publicJob(job, now) {
   return {invitation_id:job.invitation_id,employee_id:job.employee_id,state:expired?'expired':job.state,expires_at:new Date(job.expires_at).toISOString()};
 }
 
-// Deliberately unmounted. db/auth/admin are explicit testable dependencies.
-// Nothing in server.js constructs this service or reads administrative keys.
+// Constructed only by explicitly enabled HTTP routes with injected dependencies.
+// Normal startup has no administrative adapter and defaults to disabled.
 export function createEmployeeInvitations({db,auth,admin,clock=()=>Date.now(),ttlMs=3600000}) {
   if(!db?.write || !auth?.getUser || !admin?.send || !admin?.lookup || !Number.isInteger(ttlMs) || ttlMs<60000 || ttlMs>86400000)
     throw new Error('Configure explicit invitation dependencies and an expiration of 1 minute to 24 hours.');
@@ -65,6 +66,12 @@ export function createEmployeeInvitations({db,auth,admin,clock=()=>Date.now(),tt
       throw problem(409,'EMPLOYEE_NOT_ELIGIBLE','An active, recognized employee is required.');
     return rows[0];
   }
+  async function deliveryBudget(client,employeeId,normalizedEmail) {
+    const {rows}=await client.query(`SELECT COALESCE(sum(attempts),0)::int AS attempts FROM public.employee_invitation
+      WHERE created_at >= $3 AND (employee_id=$1 OR normalized_email=$2)`,
+    [employeeId,normalizedEmail,new Date(clock()-86400000)]);
+    if(rows[0].attempts>=3)throw problem(429,'INVITATION_RATE_LIMITED','The invitation delivery limit has been reached. Review the request later.');
+  }
   async function unlinked(client,employeeId,userId=null) {
     const {rows}=await client.query('SELECT auth_user_id,employee_id FROM public.employee_auth_link WHERE employee_id=$1 OR auth_user_id=$2',[employeeId,userId]);
     if(rows.length)throw problem(409,'INVITATION_CONFLICT','The invitation could not be completed. Review its status privately.');
@@ -82,7 +89,7 @@ export function createEmployeeInvitations({db,auth,admin,clock=()=>Date.now(),tt
   async function dispatch(row) {
     // The sending claim committed before the provider call. Replays cannot send.
     let result;
-    try {result=await admin.send(row.normalized_email);}catch{result={kind:'unknown'};}
+    try {result=await admin.send(row.normalized_email,{invitationId:row.invitation_id});}catch{result={kind:'unknown'};}
     const providerId=uuid(result?.userId)?result.userId:null;
     const next=result?.kind==='sent'&&providerId?'sent':result?.kind==='not_sent'?'failed':'reconcile';
     // Persist without re-authorizing the manager: the external operation may
@@ -101,7 +108,35 @@ export function createEmployeeInvitations({db,auth,admin,clock=()=>Date.now(),tt
       catch{throw problem(503,'INVITATION_UNAVAILABLE','The invitation outcome requires private reconciliation. Do not resend it.');}
     }
   }
+  async function acceptance(client,user,row) {
+    const matches=row.provider_user_id===user.id && user.email_confirmed_at && typeof user.email==='string' && email(user.email)===row.normalized_email;
+    if(!matches)throw problem(403,'INVITATION_DENIED','This session cannot accept the invitation.');
+    if(row.state==='accepted')throw problem(409,'INVITATION_ALREADY_ACCEPTED','This invitation has already been accepted.');
+    usable(row);
+    if(!['sent','reconcile'].includes(row.state))throw problem(409,'RECONCILIATION_REQUIRED','This invitation requires private review.');
+    await eligible(client,row.employee_id);
+    await unlinked(client,row.employee_id,user.id);
+  }
   return {
+    async latest(token,employeeId) {
+      return transaction(token,true,async client=>{
+        identifier(employeeId,true);
+        const employee=(await client.query('SELECT employee_id,position,status FROM public.employee WHERE employee_id=$1',[employeeId])).rows[0];
+        if(!employee)throw problem(404,'EMPLOYEE_NOT_FOUND','Employee not found.');
+        const linked=(await client.query('SELECT employee_id FROM public.employee_auth_link WHERE employee_id=$1',[employeeId])).rows.length>0;
+        const row=(await client.query('SELECT * FROM public.employee_invitation WHERE employee_id=$1 ORDER BY created_at DESC,invitation_id DESC LIMIT 1',[employeeId])).rows[0];
+        const invitation=row?publicJob(row,clock()):null;
+        const eligible=employee.status==='Active' && employeePositions.includes(employee.position) && !linked;
+        let budget=true;
+        try {await deliveryBudget(client,employeeId,row?.normalized_email || '');}
+        catch(error){if(error.code!=='INVITATION_RATE_LIMITED')throw error;budget=false;}
+        const open=invitation && openStates.includes(invitation.state);
+        return {invitation,can_request:eligible && budget && !open,
+          reason:employee.status!=='Active'?'INACTIVE_EMPLOYEE':linked?'ALREADY_LINKED':!budget?'DELIVERY_LIMIT':open?'OPEN_INVITATION':null,
+          actions:{revoke:Boolean(open),retry:Boolean(eligible && budget && invitation?.state==='failed' && row.attempts<3),
+            reconcile:Boolean(eligible && ['sending','sent','reconcile'].includes(invitation?.state))}};
+      });
+    },
     async request(token,employeeId,body,idempotencyKey) {
       const reservation=await transaction(token,true,async(client,_user,actor)=>{
         identifier(employeeId,true);identifier(idempotencyKey);
@@ -115,6 +150,7 @@ export function createEmployeeInvitations({db,auth,admin,clock=()=>Date.now(),tt
           return {row:previous,send:false};
         }
         await eligible(client,employeeId);await unlinked(client,employeeId);
+        await deliveryBudget(client,employeeId,normalized);
         await client.query("UPDATE public.employee_invitation SET state='expired',updated_at=now() WHERE expires_at <= $1 AND state IN ('sending','sent','reconcile','failed')",[new Date(clock())]);
         const existing=await client.query("SELECT invitation_id FROM public.employee_invitation WHERE (employee_id=$1 OR normalized_email=$2) AND state IN ('sending','sent','reconcile','failed')",[employeeId,normalized]);
         if(existing.rows.length)throw problem(409,'INVITATION_CONFLICT','An invitation request already requires attention.');
@@ -141,6 +177,7 @@ export function createEmployeeInvitations({db,auth,admin,clock=()=>Date.now(),tt
         await eligible(client,row.employee_id);await unlinked(client,row.employee_id);
         if(row.state!=='failed' || row.attempts>=3)
           throw problem(409,'RECONCILIATION_REQUIRED','The previous delivery outcome must be reviewed before any resend.');
+        await deliveryBudget(client,row.employee_id,row.normalized_email);
         return (await client.query("UPDATE public.employee_invitation SET state='sending',attempts=attempts+1,updated_at=now() WHERE invitation_id=$1 RETURNING *",[id])).rows[0];
       });
       return dispatch(claimed);
@@ -158,21 +195,18 @@ export function createEmployeeInvitations({db,auth,admin,clock=()=>Date.now(),tt
         return publicJob((await client.query('UPDATE public.employee_invitation SET state=$2,updated_at=now() WHERE invitation_id=$1 RETURNING *',[id,state])).rows[0],clock());
       });
     },
+    async inspectAcceptance(token,id) {
+      return transaction(token,false,async(client,user)=>{
+        const row=await job(client,id);
+        await acceptance(client,user,row);
+        return {employee_id:row.employee_id,state:'ready'};
+      });
+    },
     async accept(token,id) {
       return transaction(token,false,async(client,user)=>{
         const row=await job(client,id);
-        const matches=row.provider_user_id===user.id && user.email_confirmed_at && typeof user.email==='string' && email(user.email)===row.normalized_email;
-        if(!matches)throw problem(403,'INVITATION_DENIED','This session cannot accept the invitation.');
-        if(row.state==='accepted'){
-          const links=await client.query('SELECT employee_id FROM public.employee_auth_link WHERE auth_user_id=$1 AND employee_id=$2',[user.id,row.employee_id]);
-          await eligible(client,row.employee_id);
-          if(links.rows.length!==1)throw problem(409,'INVITATION_CONFLICT','The accepted link requires private review.');
-          return {employee_id:row.employee_id,state:'accepted'};
-        }
-        usable(row);
-        if(!['sent','reconcile'].includes(row.state))throw problem(409,'RECONCILIATION_REQUIRED','This invitation requires private review.');
-        await eligible(client,row.employee_id);
-        await unlinked(client,row.employee_id,user.id);
+        await acceptance(client,user,row);
+        if (await hasCustomerAccount(client,user.id)) throw problem(409,'INVITATION_CONFLICT','This account is already linked to a customer.');
         await client.query('INSERT INTO public.employee_auth_link(auth_user_id,employee_id) VALUES($1,$2)',[user.id,row.employee_id]);
         await client.query("UPDATE public.employee_invitation SET state='accepted',updated_at=now() WHERE invitation_id=$1",[id]);
         return {employee_id:row.employee_id,state:'accepted'};

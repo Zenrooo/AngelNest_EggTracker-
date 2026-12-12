@@ -46,7 +46,7 @@ function lines(value) {
 }
 // Serialize all application stock writes; lock latest stock rows as well.
 // Locks and transaction commit cover both the business document and inventory.
-async function stock(client, size, date, produced, sold, employee) {
+export async function stock(client, size, date, produced, sold, employee) {
   const latest = (await client.query('SELECT *,inventory_date::text AS stock_date FROM public.inventory WHERE size_id=$1 ORDER BY inventory_date DESC LIMIT 1 FOR UPDATE',[size])).rows[0];
   if (latest) {
     const day = latest.stock_date;
@@ -61,7 +61,7 @@ async function stock(client, size, date, produced, sold, employee) {
   if(starting + produced - sold < 0 || produced < 0 || sold < 0) throw error(409,'Insufficient stock or a missing current inventory snapshot.');
   await client.query('INSERT INTO public.inventory(inventory_id,inventory_date,size_id,starting_stock,quantity_produced,quantity_sold,available_stock,employee_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id('INV'),date,size,starting,produced,sold,starting+produced-sold,employee]);
 }
-async function locked(db, fn) { return db.write(async client => { await client.query('SELECT pg_advisory_xact_lock(140014)'); return fn(client); }); }
+export async function locked(db, fn) { return db.write(async client => { await client.query('SELECT pg_advisory_xact_lock(140014)'); return fn(client); }); }
 export function farmRouter(db) {
   const r=express.Router();
   r.use((req,_res,next)=> { if(['POST','PUT','PATCH'].includes(req.method) && !req.is('application/json')) throw error(415,'Send application/json.'); next(); });

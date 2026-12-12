@@ -160,6 +160,27 @@ test('employee administration and complete role matrix against isolated PostgreS
    assert.equal(new Set(results.map(r=>r.data.user.employee_id)).size,6);
    assert.equal(await snapshot(),original);
   });
+  await t.test('staff roles perform their farm workflows against disposable data',async()=>{
+   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+   await pg.query("UPDATE employee SET position='Farm Worker' WHERE employee_id='EMP-0001'");
+   await call('/eggs',201,'POST',{production_date:date,lines:[{size_id:'SZ02',quantity:60}]});
+   assert.equal((await call('/inventory')).data.inventory.find(row=>row.size_id==='SZ02').available_stock,60);
+   await pg.query("UPDATE employee SET position='Sales Staff' WHERE employee_id='EMP-0001'");
+   await call('/sales',201,'POST',{sale_date:date,sale_type:'Walk-in',customer_id:'CUS-0000',lines:[{size_id:'SZ02',quantity:30}]});
+   assert.equal((await call('/inventory')).data.inventory.find(row=>row.size_id==='SZ02').available_stock,30);
+   await call('/sales',409,'POST',{sale_date:date,sale_type:'Walk-in',customer_id:'CUS-0000',lines:[{size_id:'SZ02',quantity:31}]});
+   assert.equal((await call('/inventory')).data.inventory.find(row=>row.size_id==='SZ02').available_stock,30);
+   await pg.query("UPDATE employee SET position='Accountant' WHERE employee_id='EMP-0001'");
+   await call('/expenses',201,'POST',{expense_date:date,category_id:'CT02',expense_desc:'Isolated role workflow',amount:'1.25'});
+   assert.ok((await call('/expenses')).data.expenses.some(row=>row.expense_desc==='Isolated role workflow'));
+   await pg.query("UPDATE employee SET position='Farm Manager' WHERE employee_id='EMP-0001'");
+   const summary=(await call('/dashboard')).data.summary;
+   assert.equal(Number(summary.produced),120);
+   assert.equal(Number(summary.available),60);
+   assert.equal(Number(summary.eggs_sold),60);
+   assert.equal(Number(summary.revenue),390);
+   assert.equal(Number(summary.expenses),2.5);
+  });
  }finally{if(server)await new Promise(r=>server.close(r));await pg.close();}
 });
 

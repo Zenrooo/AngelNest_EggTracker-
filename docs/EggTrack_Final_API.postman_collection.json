@@ -1,0 +1,929 @@
+{
+  "info": {
+    "name": "EggTrack Authenticated API - Implemented Resources",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Authenticated persistent API for the approved aggregate farm schema. Run 00-06 in order with EggTrack Final Local and a private Supabase accessToken. Every successful POST creates a real persistent record. Optional resource reads are grouped separately. Tray equivalents are computed; orders represent completed online sales."
+  },
+  "variable": [
+    {
+      "key": "expenseId",
+      "value": "",
+      "type": "string",
+      "description": "Generated automatically by request 02. Do not enter a fixed ID."
+    },
+    {
+      "key": "employeeId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "00 GET Verified Employee",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/users/me",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('Active linked employee', () => { pm.response.to.have.status(200); const e=pm.response.json().employee; pm.expect(e.status).to.eql('Active'); pm.expect(e.employee_id).to.match(/^EMP-\\d{4}$/); pm.collectionVariables.set('employeeId',e.employee_id); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 GET Egg Sizes",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/egg-sizes",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "egg-sizes"
+          ]
+        },
+        "description": "Read egg sizes and unit prices from Supabase PostgreSQL public.egg_size. Requires an active linked employee."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Response is JSON', () => pm.response.to.be.json);",
+              "pm.test('Returns the four graded egg sizes and valid prices', () => {",
+              " const rows = pm.response.json().eggSizes;",
+              " pm.expect(rows).to.be.an('array').with.lengthOf(4);",
+              " pm.expect(rows.map(row => row.size_name)).to.eql(['Small','Medium','Large','Extra Large']);",
+              " pm.expect(rows.map(row => row.size_id)).to.eql(['SZ01','SZ02','SZ03','SZ04']);",
+              " rows.forEach(row => {",
+              "   pm.expect(row.unit_price).to.match(/^\\d+\\.\\d{2}$/);",
+              "   pm.expect(Number(row.unit_price)).to.be.above(0);",
+              " });",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 POST Create Expense",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/expenses",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "expenses"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expense_date\": \"2026-12-01\",\n  \"category_id\": \"CT02\",\n  \"expense_desc\": \"Paper receipts for egg deliveries\",\n  \"amount\": \"125.50\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "Create one persistent expense. On a validated 201 response, save expense.expense_id as the collection variable expenseId. Repeating this request creates another persistent row and replaces the active ID."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Clear the last run's ID so a failed create cannot reuse an previous expense.",
+              "pm.collectionVariables.unset('expenseId');",
+              "pm.variables.unset('expenseId');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201 Created', () => pm.response.to.have.status(201));",
+              "pm.test('Response is JSON', () => pm.response.to.be.json);",
+              "pm.test('Created expense matches all supplied fields', () => {",
+              " const row = pm.response.json().expense;",
+              " const sent = JSON.parse(pm.request.body.raw);",
+              " ['expense_date','category_id','expense_desc','amount'].forEach(key => pm.expect(row[key]).to.eql(sent[key]));",
+              " pm.expect(row.employee_id).to.eql(pm.collectionVariables.get('employeeId'));",
+              "});",
+              "pm.test('Generated ID and Location identify the new expense', () => {",
+              " const row = pm.response.json().expense;",
+              " pm.expect(row.expense_id).to.match(/^EXP-\\d{6}$/);",
+              " pm.expect(pm.response.headers.get('Location')).to.eql('/api/expenses/' + row.expense_id);",
+              "});",
+              "pm.test('Save the validated expense ID as a collection variable', () => {",
+              " pm.response.to.have.status(201);",
+              " const row = pm.response.json().expense;",
+              " const sent = JSON.parse(pm.request.body.raw);",
+              " pm.expect(row.expense_id).to.match(/^EXP-\\d{6}$/);",
+              " ['expense_date','category_id','expense_desc','amount'].forEach(key => pm.expect(row[key]).to.eql(sent[key]));",
+              " pm.expect(row.employee_id).to.eql(pm.collectionVariables.get('employeeId'));",
+              " pm.expect(pm.response.headers.get('Location')).to.eql('/api/expenses/' + row.expense_id);",
+              " pm.collectionVariables.set('expenseId', row.expense_id);",
+              " pm.expect(pm.collectionVariables.get('expenseId')).to.eql(row.expense_id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 GET Saved Expense",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/expenses/{{expenseId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "expenses",
+            "{{expenseId}}"
+          ]
+        },
+        "description": "Fetch the new persistent expense by the collection expenseId. Send 02 first. Expect the original description and amount 125.50."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Always resolve from this collection, even if an old environment has expenseId.",
+              "const id = pm.collectionVariables.get('expenseId');",
+              "pm.variables.set('expenseId', /^EXP-\\d{6}$/.test(id || '') ? id : 'RUN_REQUEST_02_FIRST');",
+              "if (!/^EXP-\\d{6}$/.test(id || '')) {",
+              " throw new Error('Send 02 POST Create Expense successfully before requests 03-05.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Returns the generated expense ID', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.expense_id).to.match(/^EXP-\\d{6}$/);",
+              "  pm.expect(row.expense_id).to.eql(pm.collectionVariables.get('expenseId'));",
+              "});",
+              "pm.test('Description matches this demonstration step', () => {",
+              "  pm.expect(pm.response.json().expense.expense_desc).to.eql(\"Paper receipts for egg deliveries\");",
+              "});",
+              "pm.test('Amount, date, category and employee are unchanged', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.amount).to.eql('125.50');",
+              "  pm.expect(row.expense_date).to.eql('2026-12-01');",
+              "  pm.expect(row.category_id).to.eql('CT02');",
+              "  pm.expect(row.employee_id).to.eql(pm.collectionVariables.get('employeeId'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 PATCH Correct Expense",
+      "request": {
+        "method": "PATCH",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/expenses/{{expenseId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "expenses",
+            "{{expenseId}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expense_desc\": \"Receipt books for egg deliveries\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "Correct only expense_desc on the same persistent expense. This API supports PATCH with expense_desc only. The amount stays 125.50."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Always resolve from this collection, even if an old environment has expenseId.",
+              "const id = pm.collectionVariables.get('expenseId');",
+              "pm.variables.set('expenseId', /^EXP-\\d{6}$/.test(id || '') ? id : 'RUN_REQUEST_02_FIRST');",
+              "if (!/^EXP-\\d{6}$/.test(id || '')) {",
+              " throw new Error('Send 02 POST Create Expense successfully before requests 03-05.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Returns the generated expense ID', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.expense_id).to.match(/^EXP-\\d{6}$/);",
+              "  pm.expect(row.expense_id).to.eql(pm.collectionVariables.get('expenseId'));",
+              "});",
+              "pm.test('Description matches this demonstration step', () => {",
+              "  pm.expect(pm.response.json().expense.expense_desc).to.eql(\"Receipt books for egg deliveries\");",
+              "});",
+              "pm.test('Amount, date, category and employee are unchanged', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.amount).to.eql('125.50');",
+              "  pm.expect(row.expense_date).to.eql('2026-12-01');",
+              "  pm.expect(row.category_id).to.eql('CT02');",
+              "  pm.expect(row.employee_id).to.eql(pm.collectionVariables.get('employeeId'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 GET Confirm Update",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/expenses/{{expenseId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "expenses",
+            "{{expenseId}}"
+          ]
+        },
+        "description": "Fetch the same persistent expense again from PostgreSQL to confirm the corrected description."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Always resolve from this collection, even if an old environment has expenseId.",
+              "const id = pm.collectionVariables.get('expenseId');",
+              "pm.variables.set('expenseId', /^EXP-\\d{6}$/.test(id || '') ? id : 'RUN_REQUEST_02_FIRST');",
+              "if (!/^EXP-\\d{6}$/.test(id || '')) {",
+              " throw new Error('Send 02 POST Create Expense successfully before requests 03-05.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Returns the generated expense ID', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.expense_id).to.match(/^EXP-\\d{6}$/);",
+              "  pm.expect(row.expense_id).to.eql(pm.collectionVariables.get('expenseId'));",
+              "});",
+              "pm.test('Description matches this demonstration step', () => {",
+              "  pm.expect(pm.response.json().expense.expense_desc).to.eql(\"Receipt books for egg deliveries\");",
+              "});",
+              "pm.test('Amount, date, category and employee are unchanged', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.amount).to.eql('125.50');",
+              "  pm.expect(row.expense_date).to.eql('2026-12-01');",
+              "  pm.expect(row.category_id).to.eql('CT02');",
+              "  pm.expect(row.employee_id).to.eql(pm.collectionVariables.get('employeeId'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 POST Invalid Expense",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/expenses",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "expenses"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expense_date\": \"2026-12-01\",\n  \"category_id\": \"CT02\",\n  \"expense_desc\": \"Paper receipts for egg deliveries\",\n  \"amount\": \"-1.00\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "Intentionally send amount -1.00. The expected 400 INVALID_EXPENSE is a successful validation demonstration; it must not return a created expense."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('expenseIdBeforeInvalid', pm.collectionVariables.get('expenseId'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 400 Bad Request is expected', () => pm.response.to.have.status(400));",
+              "pm.test('Explains that the amount must be positive', () => {",
+              " const error = pm.response.json().error;",
+              " pm.expect(error.code).to.eql('INVALID_EXPENSE');",
+              " pm.expect(error.message).to.be.a('string').and.include('positive');",
+              "});",
+              "pm.test('No created expense or Location is returned', () => {",
+              " pm.expect(pm.response.json()).not.to.have.property('expense');",
+              " pm.expect(pm.response.headers.has('Location')).to.eql(false);",
+              "});",
+              "pm.test('The previously generated collection ID is unchanged', () => {",
+              " pm.expect(pm.collectionVariables.get('expenseId')).to.eql(pm.variables.get('expenseIdBeforeInvalid'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Additional resource reads",
+      "item": [
+        {
+          "name": "GET eggs",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/eggs",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200));",
+                  "pm.test('Resource response',()=>pm.expect(pm.response.json()).to.have.property('eggs'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET users",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200));",
+                  "pm.test('Resource response',()=>pm.expect(pm.response.json()).to.have.property('users'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET orders",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/orders",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200));",
+                  "pm.test('Resource response',()=>pm.expect(pm.response.json()).to.have.property('orders'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET sales",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/sales",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200));",
+                  "pm.test('Resource response',()=>pm.expect(pm.response.json()).to.have.property('sales'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET trays",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/trays",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200));",
+                  "pm.test('Resource response',()=>pm.expect(pm.response.json()).to.have.property('trays'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET dashboard",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/dashboard",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200));",
+                  "pm.test('Resource response',()=>pm.expect(pm.response.json()).to.have.property('summary'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 1 expense filters",
+      "description": "Read-only checks. Run this folder alone. Empty arrays are valid for successful reads.",
+      "item": [
+        {
+          "name": "Unfiltered",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/expenses"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Expense array\", () => pm.expect(pm.response.json().expenses).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "From date",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/expenses?from=2026-12-01"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Expense array\", () => pm.expect(pm.response.json().expenses).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "To date",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/expenses?to=2026-12-05"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Expense array\", () => pm.expect(pm.response.json().expenses).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Date range",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/expenses?from=2026-12-01&to=2026-12-05"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Expense array\", () => pm.expect(pm.response.json().expenses).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Category",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/expenses?category_id=CT02"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Expense array\", () => pm.expect(pm.response.json().expenses).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Combined filters",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/expenses?from=2026-12-01&to=2026-12-05&category_id=CT02"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Expense array\", () => pm.expect(pm.response.json().expenses).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid date",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/expenses?from=2026-02-30"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Filter error\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_FILTER\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reversed range",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/expenses?from=2026-12-06&to=2026-12-05"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Filter error\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_FILTER\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid category",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/expenses?category_id=CT2"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Filter error\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_FILTER\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

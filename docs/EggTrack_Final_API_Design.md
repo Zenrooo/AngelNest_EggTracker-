@@ -1,12 +1,137 @@
 # EggTrack aggregate farm API design
 
-## Phase 3C invitation foundation (unmounted; migration proposal unapplied)
+For the customer signup, storefront and staff order endpoints, see the [customer ordering integration](EggTrack_Customer_Portal_Integration.md). The earlier phases below describe the API at their respective milestones.
 
-Existing identity handling is reused conceptually and through the existing auth.getUser adapter: Supabase verifies the opaque access token; PostgreSQL employee_auth_link supplies the employee identity and role. The new service requires explicit database, authentication and administrative-adapter dependencies. It never loads .env or constructs an admin client. server.js and the running API do not import or mount it. The operational employee/profile/customer/sales endpoints retain their current behavior.
+
+## Phase 3F employee self-signup and manager approval (current)
+
+Implemented locally December 11, 2026. Both onboarding features remain disabled by default. This section extends the historical contracts below. See [Phase 3F implementation, migration, recovery and verification report](EggTrack_Phase3F_Registration.md).
+
+Supabase Auth owns signup/passwords/email verification. Verified, unlinked users can request employee access through narrowly scoped authenticated routes before the ordinary employee-link gate. These routes grant no farm permissions. The existing employee_auth_link plus Active database employee/role remain the authorization authority. Signup metadata is display information, never role or employee-ID authority.
+
+| Method and route | Request / permission | Success |
+|---|---|---|
+| GET /api/registration/capabilities | Public; no query parameters | 200 {enabled:boolean}; no Auth/journal access |
+| POST /api/registration-requests | Verified Supabase session; {fname,lname} only | 200 {registration}; exact duplicate returns the existing request |
+| GET /api/registration-requests/me | Verified Supabase session; own identity only | 200 {registration:null or own request,linked:boolean} |
+| GET /api/employee-registrations?state=pending | Active linked Farm Manager; state may be pending, approved, rejected | 200 {registrations:[...],limit:100} |
+| POST /api/employee-registrations/:id/approve | Active linked Farm Manager; {employee_id:"EMP-0002"} only | 200 {registration} with state approved |
+| POST /api/employee-registrations/:id/reject | Active linked Farm Manager; {} | 200 {registration} with state rejected |
+
+All lifecycle routes return 404 when disabled. Enabled private routes require the existing Bearer session verifier. POSTs require application/json, maximum 4 KB. Only the manager list accepts a query (state); other queries and extra body fields are rejected. Names are trimmed, 1–20 Unicode code points, with no control characters. The backend obtains confirmed email and Auth UUID from verified Supabase identity, not request JSON. No registration endpoint accepts passwords, applicant-selected roles/status/employee IDs, tokens in JSON, or callback URLs.
+
+Safe request output: registration_id, fname, lname, email, state, requested_at, decided_at, employee_id. It excludes Auth UUID and provider details. The manager list is bounded to 100 records in the selected status; the UI explicitly identifies that bound. Ordinary employee/customer route responses are unchanged.
+
+Email verification pending is a Supabase/UI state, not an approval-eligible database row. The proposed journal supports pending → approved or pending → rejected only. One durable request per Auth UUID; identical retries return the same row, changed data returns 409. Rejected requests remain rejected on replay. Cancellation, expiration, appeals and automatic reapplication are not implemented.
+
+Approval performs a fresh, read-only server-adapter lookup of the exact Auth UUID, requiring an existing confirmed identity and matching stored email. It then rechecks manager permissions, pending state, Active nonmanager target and both account-link directions under the employee/invitation transaction lock. It never changes position/status. Self-approval, manager-role targets and open invitation conflicts are rejected. Account link insertion and decision metadata update are one transaction. Changed provider identities require private review; names/email are never used to select an employee automatically.
+
+Expected errors: 400 invalid input/unsupported fields/query, 401 missing/invalid session, 403 email verification/manager/self-approval denial, 404 disabled/missing request, 409 closed/changed identity/link/invitation/employee conflicts, 413 body size, 415 media type, 429 request rate and sanitized 503 identity/database failure. Five authenticated submission attempts per identity in 15 minutes return 429 with Retry-After; this process-local throttle supplements the existing 120/minute/IP limit and permanent request uniqueness. It resets on process restart and does not protect direct Supabase signup; provider anti-abuse configuration is a separate activation requirement.
+
+The login Create Account link appears only after explicit enabled:true. Disabled direct /register requests show an informational message. The /register/confirm callback scrubs tokens/codes/errors before SDK creation and establishes the signup session explicitly. Verified users submit their names for review. Unlinked login retains a pending/rejected status screen instead of reporting invalid credentials. Protected navigation is absent until /api/users/me authorizes the linked Active employee. Sessions continue using tab-scoped sessionStorage. Invitation callbacks and administration remain the alternative onboarding path.
+
+EGGTRACK_REGISTRATION_ENABLED=false is documented in .env.example. The normal server has no live identity-admin adapter: setting only the flag fails safely at startup. The additive employee_registrations.sql proposal has not been applied to Supabase; tests installed it only in disposable PostgreSQL. No live signup, email, provider-admin operation, employee change or account-link write was performed.
+
+## Phase 3E invitation interface and recipient setup (current)
+
+Implemented December 11, 2026. Invitations remain disabled by default. This section extends the historical Phase 3D contract below; it does not activate a provider or apply the proposed journal migration. See [Phase 3E implementation, verification and staging guide](EggTrack_Phase3E_Invitations.md).
+
+### Additional read contracts
+
+| Method and route | Permission | Response |
+|---|---|---|
+| GET /api/employee-invitations/capabilities | Active linked Farm Manager | 200 {enabled:boolean}; works with the feature disabled without querying the invitation journal |
+| GET /api/employees/:employeeId/invitations | Active linked Farm Manager; feature enabled | 200 {invitation:null or safe job,can_request:boolean,reason:null or code,actions:{revoke,retry,reconcile}} |
+| GET /api/employee-invitations/:id/acceptance | Verified invitation recipient; feature enabled; existing employee link not required | 200 {invitation:{employee_id,state:"ready"}}; performs eligibility checks without writing a link or accepting the invitation |
+
+These reads reject query parameters. Manager lookups retain 400/401/403/404/503 error handling. Acceptance preflight also returns 409 for eligibility/link/already-accepted conflicts and 410 for closed invitations. Latest status exposes no email, Auth UUID, password or provider response. Reason codes are INACTIVE_EMPLOYEE, ALREADY_LINKED, DELIVERY_LIMIT or OPEN_INVITATION. Actions are backend-computed hints; every mutation rechecks permissions and current state.
+
+The existing POST routes and response structures remain unchanged. Recipient preflight and POST acceptance are the two exact exceptions to normal linked-employee authorization; both require a verified Supabase session and the service's exact UUID/confirmed-email/employee eligibility checks. The capabilities route is available while disabled but still authenticates and authorizes the manager; disabled lifecycle routes still return 404 before touching the journal.
+
+### Browser flow
+
+Employees → View / edit → Login invitation checks capabilities and then latest status. A request persists its normalized email and UUID idempotency key in sessionStorage before the first POST; a lost response, reload and deliberate same-request recovery reuse that key. There is no automatic resend. Only backend-authorized retry, reconciliation and confirmed revocation are displayed. Disabled invitations show an informational message and leave profile creation/correction functional.
+
+The server administration adapter appends only the nonsecret invitation journal UUID to its fixed trusted HTTPS callback: /invite/accept?invitation_id=<uuid>. It never accepts a caller-supplied callback. The dedicated frontend entry scrubs provider tokens/codes/errors from the address before SDK initialization. An invitation fragment with type=invite explicitly establishes its Supabase session through setSession. Code callbacks are exchanged only through the SDK and require its original PKCE verifier; they are not the verified invitation delivery mechanism in this milestone.
+
+The recipient preflight runs before displaying password setup and again before updating a password. Password updates use authenticated Supabase auth.updateUser({password}), followed by POST acceptance and GET /api/users/me. Existing-account private sign-in can complete eligible acceptance without changing the password. The backend remains authoritative for role/status and never receives a password or caller-selected role. Repeated acceptance is rejected. An already-linked recipient can return to the normal sign-in page.
+
+Supabase SDK sessions now use tab-scoped sessionStorage, not localStorage. Reloading the same tab restores its session; closing it requires fresh sign-in. Old localStorage sessions are not imported. Pending-request metadata also uses sessionStorage and is removed on acknowledged creation. Password fields are cleared after submission. There is no public employee registration flow.
+
+## Phase 3D secure invitation HTTP routes
+
+Implemented against checkpoint 15186cb. The invitation HTTP layer is disabled by default. The feature mounts only its exact lifecycle paths before the ordinary employee-link middleware, and each enabled route uses the shared Supabase session verifier. Manager operations still use the Phase 3C service's transaction-time Active Farm Manager check. Only POST acceptance can complete without an existing employee link.
+
+### Routes and request contract
+
+All enabled routes require Authorization: Bearer <Supabase access token>. POST requests require Content-Type: application/json and bodies are limited to 8 KB. No invitation route accepts query parameters. Session verification precedes JSON parsing. Error responses use the existing {error:{code,message}} structure.
+
+| Method | Route | Request | Permission | Success |
+|---|---|---|---|---|
+| POST | /api/employees/:employeeId/invitations | {"email":"employee@example.invalid"} plus UUID Idempotency-Key header | Active linked Farm Manager | 202 {invitation: ...} and Location |
+| GET | /api/employee-invitations/:id | No body | Active linked Farm Manager | 200 {invitation: ...} |
+| POST | /api/employee-invitations/:id/revoke | {} | Active linked Farm Manager | 200 {invitation: ...} |
+| POST | /api/employee-invitations/:id/retry | {} | Active linked Farm Manager; proven pre-delivery failure only | 202 {invitation: ...} |
+| POST | /api/employee-invitations/:id/reconcile | {} | Active linked Farm Manager | 202 {invitation: ...} |
+| POST | /api/employee-invitations/:id/accept | {} | Verified invitation-bound recipient session | 200 {invitation:{employee_id,state:"accepted"}} |
+
+No custom role, employee selection, password, session token, Auth UUID or callback URL is accepted in the JSON for acceptance or manager actions. They accept an empty object (or an empty body with JSON media type). The manager request accepts only email. IDs and the idempotency header are validated by the existing service.
+
+A 202 indicates that the service processed the request and returns its current state; the caller must inspect state. It does not guarantee inbox delivery or automatic future reconciliation. Duplicate request keys with the same actor/employee/email replay the stored result without another provider call. Different request data with the same key returns 409.
+
+Expected errors include 400 invalid input/JSON, 401 missing or invalid session, 403 denied manager/recipient, 404 missing invitation or disabled feature, 409 mapping/idempotency/accepted-state conflicts, 410 expired/revoked invitation, 413 oversized body, 415 unsupported media type, 429 rate limit and sanitized 503 provider/auth/database availability failure. POST request/retry/reconcile/revoke outputs are restricted to invitation ID, employee ID, state and expiration. Acceptance returns employee ID and accepted state.
+
+### Narrow recipient acceptance
+
+The recipient may be unlinked, so the exact acceptance route verifies their Supabase session independently of the normal linked-employee gate. The service then verifies the exact provider UUID, confirmed matching email, open/nonexpired invitation and Active employee. It inserts the existing account link and changes the journal state inside one transaction.
+
+Phase 3D intentionally changes repeated acceptance to 409 INVITATION_ALREADY_ACCEPTED, as required by this milestone. Wrong identities remain denied. A conflicting account/employee mapping returns 409. Any failure during either acceptance write rolls back the account link and state together.
+
+Unlinked recipients continue to receive 403 on normal farm routes. After successful acceptance, GET /api/users/me resolves the linked employee with the database role. A Farm Worker recipient still cannot access expenses or employee administration. Unsupported methods and neighboring paths do not receive the acceptance exception.
+
+### Feature safety and activation
+
+.env.example now documents EGGTRACK_INVITATIONS_ENABLED=false. Normal startup treats only the exact value true as enabled. With the feature off, every exact lifecycle route returns 404 before Auth or journal access. Existing login and business routes retain the shared session and employee checks.
+
+createFinalApp(db,auth,{invitations:{enabled:true,admin:mockAdapter,clock}}) is used only by isolated tests. Enabling requires an explicit boolean and an explicit administrative adapter. server.js does not construct or inject a live admin client. Setting the environment flag alone therefore fails startup with a fixed configuration error instead of activating delivery. A future reviewed change must supply the server-only adapter after the live schema/callback/delivery review. This milestone added no real admin credential configuration and changed no private environment file.
+
+### Abuse protection and migration review
+
+The Phase 3C schema already enforces one open employee/email request and unique idempotency keys. Its self-access and account-link protections remain. Review found that a per-journal attempt limit alone could be evaded by revoking requests and creating fresh ones. Phase 3D adds a persisted budget of three reservations/delivery attempts in the preceding 24 hours across matching employee or normalized-email history. Revoked/expired/failed jobs continue to count. Exact-key replays do not count again. The same transaction lock serializes budget checks and claims.
+
+The threshold of three attempts per 24 hours is an implementation choice requiring operational approval before live enablement. Exceeding it returns 429 INVITATION_RATE_LIMITED with conservative Retry-After: 86400. This is additional to the existing process-local 120-request/minute/IP limiter. Unknown outcomes cannot retry, and a proven not_sent retry remains capped at three total job attempts.
+
+supabase/proposals/employee_invitations.sql remains an unapplied proposal. Two history indexes were added for employee/date and email/date budget queries. Its dependency order, constraints, indexes, RLS and denied authenticated access were exercised only in disposable PostgreSQL. Before live use, review narrow server-role grants, retention of the email-bearing journal, existing employee_auth_link constraints and database clock synchronization. The current server uses a privileged PostgreSQL connection, making application checks essential. Direct privileged writers must follow the locking protocol. Separate-session lock contention and actual provider behavior remain unverified.
+
+### Phase 3D actual verification
+
+- npm.cmd test --prefix backend: 36 passed.
+- npm.cmd run verify:invitation-http --prefix backend: 10 passed including its parent.
+- npm.cmd run verify:invitations --prefix backend: 13 passed including its parent.
+- npm.cmd run verify:employees --prefix backend: 10 passed including its parent.
+- npm.cmd run verify:customers --prefix backend: 13 passed including its parent.
+- npm.cmd test --prefix frontend: 22 passed.
+- npm.cmd run build --prefix frontend: passed.
+- Existing employee and customer browser integration scripts: passed.
+
+HTTP tests use actual Express and the invitation service with disposable PostgreSQL and mocked Supabase Auth/admin functions. They cover active manager requests, all other staff roles, missing/invalid sessions, inactive managers, matching and wrong invitees, unconfirmed/mismatched email, closed invitations, repeated acceptance, conflicting links, rollback after link insertion, concurrent idempotency, safe retry/reconciliation, persisted daily caps across an app restart, disabled routes and existing employee login. Unit HTTP checks cover disabled routes without journal/Auth calls, strict activation dependencies, invalid JSON/media type, extra body/query fields, body limits and sanitized Auth failures.
+
+Browser regression checks passed employee/customer forms, role-specific navigation, login/sign-out, production, inventory, dashboard, walk-in/completed-online sales and expense corrections. No live invitations, users, employee data or links were used as write fixtures. Source review confirmed invitation modules contain no token/password/provider-error logging. No browser administration keys were added.
+
+### Next reviewed milestone
+
+Review the HTTP/state/migration contract and daily cap first. Then prepare the trusted HTTPS invitation acceptance/password-setup interface and server adapter configuration using a fake provider. Before any real activation, explicitly approve the journal migration/grants, fixed redirect allowlist, email templates and SMTP quotas, provider expiration/recovery behavior, existing-account reconciliation runbook, secret storage and live-delivery test scope. Preserve the default-off setting until those checks and approval are complete.
+
+Phase 3D files are backend/src/session.js, backend/src/invitation-routes.js, backend/src/final-api.js, backend/src/server.js, backend/src/employee-invitations.js, backend/test/invitation-routes.test.js, backend/integration/invitation-http.js, backend/integration/invitations.js, backend/package.json, .env.example, supabase/proposals/employee_invitations.sql and this API document. Frontend source is unchanged; production build output was refreshed.
+
+
+## Phase 3C invitation foundation (HTTP integration superseded by Phase 3D above)
+
+Existing identity handling is reused conceptually and through the existing auth.getUser adapter: Supabase verifies the opaque access token; PostgreSQL employee_auth_link supplies the employee identity and role. The new service requires explicit database, authentication and administrative-adapter dependencies. It never loads .env or constructs an admin client. Phase 3D now provides default-off HTTP integration; normal startup has no live administrative adapter. The operational employee/profile/customer/sales endpoints retain their current behavior.
 
 ### Implemented components
 
-backend/src/employee-invitations.js exports createEmployeeInvitations({db,auth,admin,clock,ttlMs}). Its independently testable methods are request(token,employeeId,{email},idempotencyKey), status(token,id), revoke(token,id), retry(token,id), reconcile(token,id) and accept(token,id). These are service methods, not deployed HTTP endpoints.
+backend/src/employee-invitations.js exports createEmployeeInvitations({db,auth,admin,clock,ttlMs}). Its independently testable methods are request(token,employeeId,{email},idempotencyKey), status(token,id), revoke(token,id), retry(token,id), reconcile(token,id) and accept(token,id). These service methods now back the explicitly enabled Phase 3D HTTP layer above.
 
 Manager operations reverify the Supabase session and query an unambiguous Active Farm Manager mapping inside the same transaction lock used by employee administration. The target must be Active, have a recognized role and have no existing account link. Newly created Inactive employee profiles need a separate explicit manager activation before requesting an invitation under this eligibility rule.
 
@@ -21,7 +146,7 @@ backend/src/invitation-admin.js wraps an explicitly supplied server-only Supabas
 3. The adapter returns sent only for a successful provider response carrying a valid user UUID. Provider errors, existing-account errors, network failures and timeouts conservatively produce reconcile. The SDK adapter never claims that a failed external request definitely sent nothing.
 4. Persist the known provider UUID and outcome. If the first journal write fails, attempt a conservative reconcile write. If both fail, report a safe 503, leaving the durable sending claim. Restart/replay cannot resend that operation.
 5. A recipient completes the Supabase invitation/setup flow. Acceptance requires a verified Supabase session, confirmed matching email and the exact provider UUID already bound to this invitation. It requires an active target employee and an unexpired, open invitation. It accepts no role or employee selection from the recipient.
-6. Insert employee_auth_link and mark accepted in one PostgreSQL transaction. Existing unique constraints reject either account-to-another-employee or employee-to-another-account conflicts. A failed write rolls back both changes. Repeating acceptance succeeds only when the exact accepted link still exists and the employee remains active. Permissions come from employee.position.
+6. Insert employee_auth_link and mark accepted in one PostgreSQL transaction. Existing unique constraints reject either account-to-another-employee or employee-to-another-account conflicts. A failed write rolls back both changes. Phase 3D rejects repeated acceptance with 409 INVITATION_ALREADY_ACCEPTED. Permissions come from employee.position.
 7. Reconciliation only looks up a known provider UUID. A matching confirmed account can recover a known outcome. An unknown UUID or unresolved delivery stays reconcile for private administrator review. The foundation has no email-based automatic discovery/relinking or manual account-attachment operation.
 8. Retry is limited to three total attempts, within the original expiration, and only after a trusted replaceable adapter positively reports not_sent. The actual SDK adapter deliberately returns unknown for errors, so its uncertain outcomes cannot automatically retry. Sending or reconcile states require review.
 9. Revocation closes application acceptance, even if an email is already in flight. Finalizing an external result cannot reopen a revoked journal. Expiration also blocks acceptance. A new idempotency key can reserve an eligible employee after the old journal has expired. Provider delivery/expiration behavior still requires live-project configuration review.
