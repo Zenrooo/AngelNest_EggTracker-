@@ -24,6 +24,8 @@ CREATE UNIQUE INDEX employee_invitation_open_email
   ON public.employee_invitation(normalized_email)
   WHERE state IN ('sending','sent','reconcile','failed');
 ALTER TABLE public.employee_invitation ENABLE ROW LEVEL SECURITY;
+CREATE INDEX employee_invitation_employee_history ON public.employee_invitation(employee_id,created_at);
+CREATE INDEX employee_invitation_email_history ON public.employee_invitation(normalized_email,created_at);
 REVOKE ALL ON TABLE public.employee_invitation FROM PUBLIC, anon, authenticated;
 -- No client policies. Review narrow server-role grants before deployment.
 COMMIT;

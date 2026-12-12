@@ -1,11 +1,21 @@
 import './style.css';
 import { canViewCustomers, mountCustomers, mountCustomerSelector } from './customers.js';
 import { canManageEmployees, mountEmployees } from './employees.js';
-import { supabase, api, signInMessage } from './api.js';
+import { mountOrders } from './orders.js';
+import { mountNosql } from './nosql.js';
+import { mountCustomerPortal } from './customer-portal.js';
+import { supabase, api, signInMessage, createApiClient } from './api.js';
+import { invitationCallback } from './invitation-callback.js';
+import { mountInvitationSetup } from './invitation-setup.js';
+import { registrationPath, registrationCallback } from './registration-callback.js';
+import { mountRegistration, registrationCapability } from './registrations.js';
 import { escapeHtml as esc, formatQuantity as qty, formatPeso, formatCentavos, toCentavos, formatDate, todayLocalISO,
   validationErrors, isDuplicateExpense, setBusy, showStatus, renderEmpty, renderError } from './ui.js';
 
 const root = document.querySelector('#app');
+let invitationActive = Boolean(invitationCallback);
+let customerPortalActive = window.location.pathname === '/customer-portal';
+let registrationActive = registrationPath, disposeRegistration = null;
 const pages = {
   dashboard: ['Dashboard', 'Stock and financial totals across all recorded dates.'],
   production: ['Egg production', 'Record daily egg collection by size.'],
@@ -14,6 +24,8 @@ const pages = {
   expenses: ['Expenses', 'Record farm costs and correct expense descriptions.'],
   customers: ['Customers', 'Customer records for farm sales.'],
   employees: ['Employees', 'Manage employee records and employment status.'],
+  orders: ['Customer Orders', 'Review and fulfill online orders.'],
+  nosql: ['NoSQL Database', 'ITCC 33 sample and coursework records.'],
 };
 const iconPaths = {
   dashboard:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -23,12 +35,15 @@ const iconPaths = {
   expenses:'<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18m-6 5h3M7 5V3h10v2"/>',
   customers:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
   employees:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6M19 21v-3a6 6 0 0 0-2-4"/>',
+  orders:'<path d="M5 3h14v18H5z M8 8h8 M8 12h8 M8 16h5"/>',
+  nosql:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 2 16 2 16 0V5M4 12c0 2 16 2 16 0"/>',
 };
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">${iconPaths[name]}</svg>`;
-let employee = null, page = 'dashboard', generation = 0, loginMessage = '', signingOut = false;
+let employee = null, page = 'dashboard', generation = 0, loginMessage = '', signingOut = false, suppressLoginSignOut = false;
 let editingId = null, salesPage = 0;
 let disposeCustomers = null, customerSelector = null;
 let disposeEmployees = null;
+let disposeNosql = null, disposeOrders = null;
 const pending = new Set(), feedback = new Map(), details = new Map();
 const resources = Object.fromEntries(Object.entries({
   summary:['/dashboard','summary'], sizes:['/egg-sizes','eggSizes'], production:['/eggs','eggs'],
@@ -107,6 +122,8 @@ const views = {
 };
 function panel(title,content,extra='') { return `<section class="panel ${extra}"><h2>${title}</h2>${content}</section>`; }
 function pageContent() {
+  if(page==='orders')return can('sale')?'<div id="orders-page"></div>':panel('Customer Orders',renderEmpty('Sales Staff or Farm Manager access is required.'));
+  if(page==='nosql')return canManageEmployees(employee.position)?'<div id="nosql-page"></div>':panel('NoSQL Database',renderEmpty('Farm Manager access is required.'));
   if(page==='employees')return canManageEmployees(employee.position)?'<div id="employees-page"></div>':panel('Employees',renderEmpty('Employee administration is limited to Farm Managers.'));
   if(page==='customers')return canViewCustomers(employee.position)?'<div id="customers-page"></div>':panel('Customers',renderEmpty("Your account doesn't have permission to view customers."));
   if(page==='dashboard')return `${region('stock')}${panel('Financial summary',region('financial'))}<div class="dashboard-grid">${can('sales')?panel('Recent sales',`<a class="view-all" href="#sales">View all sales</a>${region('recentSales')}`):''}${can('expenses')?panel('Recent expenses',`<a class="view-all" href="#expenses">View all expenses</a>${region('recentExpenses')}`):''}</div>`;
@@ -166,18 +183,30 @@ async function hydrateSales() {
   }));
 }
 function loadPage() {
-  const keys={dashboard:['summary',...(can('sales')?['sales']:[]),...(can('expenses')?['expenses']:[])],production:['sizes','production'],inventory:['sizes','inventory'],sales:can('sales')?['sizes','inventory','sales']:[],expenses:can('expenses')?['categories','expenses']:[],customers:[],employees:[]}[page];
+  const keys={dashboard:['summary',...(can('sales')?['sales']:[]),...(can('expenses')?['expenses']:[])],production:['sizes','production'],inventory:['sizes','inventory'],sales:can('sales')?['sizes','inventory','sales']:[],expenses:can('expenses')?['categories','expenses']:[],customers:[],employees:[],nosql:[],orders:[]}[page];
   void Promise.all(keys.map(key=>loadResource(key))).then(()=>page==='sales'?hydrateSales():null);
 }
 function renderShell(focus=false) {
+  disposeOrders?.();disposeOrders=null;
+  disposeNosql?.();disposeNosql=null;
   disposeCustomers?.();disposeCustomers=null;customerSelector?.dispose();customerSelector=null;disposeEmployees?.();disposeEmployees=null;
   if(!employee)return renderLogin();
   page=Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'dashboard';
   document.title=`${pages[page][0]} | EggTrack`;
-  root.innerHTML=`<a class="skip" href="#main-content">Skip to content</a><aside class="sidebar"><div class="sidebar-header"><a class="brand" href="#dashboard">EggTrack<small>Golden Nest Poultry Farm</small></a><button class="nav-toggle" type="button" data-action="toggle-nav" aria-expanded="false" aria-controls="navigation-drawer" aria-label="Open navigation">Menu</button></div><div id="navigation-drawer" class="navigation-drawer"><nav aria-label="Main navigation">${Object.entries(pages).filter(([key])=>(key!=='customers'||canViewCustomers(employee.position))&&(key!=='employees'||canManageEmployees(employee.position))).map(([key,[title]])=>`<a href="#${key}" ${key===page?'aria-current="page"':''}>${icon(key)}${title}</a>`).join('')}</nav><div class="employee"><p>${esc(employee.fname)} ${esc(employee.lname)}</p><small>${esc(employee.position)}</small><button class="text-button" type="button" data-action="sign-out">Sign out</button></div></div></aside><div class="workspace"><header class="topbar"><div><h1 tabindex="-1">${pages[page][0]}</h1><p>${pages[page][1]}</p></div></header><main id="main-content" tabindex="-1">${pageContent()}</main></div>`;
+  root.innerHTML=`<a class="skip" href="#main-content">Skip to content</a><aside class="sidebar"><div class="sidebar-header"><a class="brand" href="#dashboard">EggTrack<small>Golden Nest Poultry Farm</small></a><button class="nav-toggle" type="button" data-action="toggle-nav" aria-expanded="false" aria-controls="navigation-drawer" aria-label="Open navigation">Menu</button></div><div id="navigation-drawer" class="navigation-drawer"><nav aria-label="Main navigation">${Object.entries(pages).filter(([key])=>(key!=='orders'||can('sale'))&&(key!=='customers'||canViewCustomers(employee.position))&&(!['employees','nosql'].includes(key)||canManageEmployees(employee.position))).map(([key,[title]])=>`<a href="#${key}" ${key===page?'aria-current="page"':''}>${icon(key)}${title}</a>`).join('')}</nav><div class="employee"><p>${esc(employee.fname)} ${esc(employee.lname)}</p><small>${esc(employee.position)}</small><button class="text-button" type="button" data-action="sign-out">Sign out</button></div></div></aside><div class="workspace"><header class="topbar"><div><h1 tabindex="-1">${pages[page][0]}</h1><p>${pages[page][1]}</p></div></header><main id="main-content" tabindex="-1">${pageContent()}</main></div>`;
   paintRegions();loadPage();
+  const ordersHost=root.querySelector('#orders-page');
+  if(ordersHost){
+    const epoch=generation;
+    disposeOrders=mountOrders(ordersHost,api,async()=>{
+      const affected=['inventory','sales','summary'];
+      await Promise.all(affected.map(key=>resources[key].promise));
+      if(epoch===generation && employee)await Promise.all(affected.map(key=>loadResource(key,true)));
+    });
+  }
   const customersHost=root.querySelector('#customers-page');
   if(customersHost)disposeCustomers=mountCustomers(customersHost,api,employee.position);
+  const nosqlHost=root.querySelector('#nosql-page');if(nosqlHost)disposeNosql=mountNosql(nosqlHost,api);
   const employeesHost=root.querySelector('#employees-page');
   if(employeesHost)disposeEmployees=mountEmployees(employeesHost,api,employee,{
     onAccessDenied:()=>void refreshEmployeePermissions(),
@@ -191,11 +220,32 @@ function renderShell(focus=false) {
 }
 function renderLogin() {
   document.title='Sign in | EggTrack';
-  root.innerHTML=`<main class="login-page"><section class="login-card" aria-labelledby="login-title"><div class="login-brand"><span class="brand">EggTrack</span><p>Golden Nest Poultry Farm</p></div><h1 id="login-title">Sign in</h1><form id="login-form" data-kind="login" novalidate>${input('login','email','Email',{type:'email',attrs:'autocomplete="username" required'})}<div class="field"><label for="login-password">Password</label><div class="password-field"><input id="login-password" name="password" type="password" autocomplete="current-password" required aria-describedby="login-password-error"><button class="password-toggle" type="button" data-action="toggle-password" aria-label="Show password" aria-pressed="false">Show</button></div><p class="field-error" id="login-password-error"></p></div>${statusRegion('login')}${submit('Sign in')}</form><p class="login-footer">Need access? Ask the farm administrator.</p></section></main>`;
+  root.innerHTML=`<main class="login-page"><section class="login-card" aria-labelledby="login-title"><div class="login-brand"><span class="brand">EggTrack</span><p>Golden Nest Poultry Farm</p></div><h1 id="login-title">Sign in</h1><form id="login-form" data-kind="login" novalidate>${input('login','email','Email',{type:'email',attrs:'autocomplete="username" required'})}<div class="field"><label for="login-password">Password</label><div class="password-field"><input id="login-password" name="password" type="password" autocomplete="current-password" required aria-describedby="login-password-error"><button class="password-toggle" type="button" data-action="toggle-password" aria-label="Show password" aria-pressed="false">Show</button></div><p class="field-error" id="login-password-error"></p></div>${statusRegion('login')}${submit('Sign in')}</form><p class="login-footer">Need access? Ask the farm administrator. <a href="/customer.html">Customer sign in</a></p></section></main>`;
   showStatus(root.querySelector('[data-status="login"]'),'error',loginMessage);
   root.querySelector('[name="email"]').focus();
+  const form=root.querySelector('#login-form');
+  void registrationCapability().then(enabled=>{
+    if(enabled&&root.contains(form)&&!registrationActive){const footer=root.querySelector('.login-footer');footer.insertAdjacentHTML('beforeend',' <a href="/register">Create Account</a>');}
+  });
+}
+function enterRegistration(mode='pending',callback=null){
+  disposeRegistration?.();disposeCustomers?.();disposeCustomers=null;customerSelector?.dispose();customerSelector=null;disposeEmployees?.();disposeEmployees=null;
+  registrationActive=true;generation++;employee=null;editingId=null;details.clear();feedback.clear();
+  for(const resource of Object.values(resources))Object.assign(resource,{status:'idle',data:null,error:null,promise:null,version:resource.version+1});
+  if(!callback)history.replaceState(null,'',mode==='signup'?'/register':'/register/status');
+  document.title='Employee registration | EggTrack';
+  disposeRegistration=mountRegistration(root,{auth:supabase?.auth,callback,mode,
+    api:createApiClient({getSession:()=>supabase?.auth.getSession()||Promise.resolve({data:{session:null}})}),
+    onExit:()=>{disposeRegistration?.();disposeRegistration=null;registrationActive=false;history.replaceState(null,'','/');clearSessionView();},
+    onAuthorized:identity=>{disposeRegistration?.();disposeRegistration=null;registrationActive=false;generation++;employee=identity;history.replaceState(null,'','/#dashboard');renderShell(true);}});
+}
+async function openApplicant(error){
+  if(error.status!==403||error.code!=='EMPLOYEE_ACCESS_DENIED'||!await registrationCapability())return false;
+  enterRegistration('pending');return true;
 }
 function clearSessionView(message='') {
+  disposeOrders?.();disposeOrders=null;
+  disposeNosql?.();disposeNosql=null;
   disposeCustomers?.();disposeCustomers=null;customerSelector?.dispose();customerSelector=null;disposeEmployees?.();disposeEmployees=null;
   generation++;employee=null;editingId=null;salesPage=0;details.clear();feedback.clear();
   for(const resource of Object.values(resources))Object.assign(resource,{status:'idle',data:null,error:null,promise:null,version:resource.version+1});
@@ -259,7 +309,14 @@ root.addEventListener('submit',async event=>{
       const {error}=await supabase.auth.signInWithPassword({email:data.email.trim(),password:data.password});
       if(error){if(error.code==='invalid_credentials'||error.status===400){form.elements.password.value='';form.elements.password.focus();}throw new Error(signInMessage(error));}
       try {employee=(await api('/users/me')).employee;}
-      catch(error){if(error.status===403){await supabase.auth.signOut({scope:'local'});throw new Error("Your account doesn't have access to EggTrack. Contact the farm administrator.");}throw error;}
+      catch(error){form.elements.password.value='';if(await openApplicant(error))return;if(error.status===403){
+        // A SIGNED_OUT event otherwise replaces this form before the denial can be displayed.
+        suppressLoginSignOut=true;
+        try{const result=await supabase.auth.signOut({scope:'local'});if(result.error)throw result.error;}
+        catch{throw new Error('Your employee access could not be confirmed. Contact the farm administrator.');}
+        finally{suppressLoginSignOut=false;}
+        throw new Error('Your account is not linked to an active employee. Contact the farm administrator.');
+      }throw error;}
       form.elements.password.value='';loginMessage='';location.hash='#dashboard';renderShell(true);return;
     }
     let result,text,keys;
@@ -325,11 +382,16 @@ root.addEventListener('click',async event=>{
 });
 document.addEventListener('click',event=>{if(!event.target.closest('.sidebar'))closeDrawer();});
 root.addEventListener('keydown',event=>{if(event.key==='Escape'){const form=event.target.closest('.inline-edit');if(form&&!pending.has(form.id)){event.preventDefault();void finishEdit(form.dataset.expenseId);}else closeDrawer();}});
-window.addEventListener('hashchange',()=>{editingId=null;renderShell(true);});
-window.addEventListener('eggtrack:unauthorized',()=>void expireSession());
+window.addEventListener('hashchange',()=>{if(!invitationActive&&!registrationActive&&!customerPortalActive){editingId=null;renderShell(true);}});
+window.addEventListener('eggtrack:unauthorized',()=>{if(!invitationActive&&!registrationActive&&!customerPortalActive)void expireSession();});
 root.innerHTML='<main class="login-page"><p role="status">Checking your session…</p></main>';
-if(supabase){
-  supabase.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')clearSessionView(loginMessage);});
-  (async()=>{try{const {data}=await supabase.auth.getSession();if(data.session){employee=(await api('/users/me')).employee;renderShell();}else renderLogin();}
-    catch(error){if(error.status===403){try{await supabase.auth.signOut({scope:'local'});}catch{}}loginMessage=error.status===403?"Your account doesn't have access to EggTrack. Contact the farm administrator.":error.message;renderLogin();}})();
+if(supabase)supabase.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'&&!invitationActive&&!registrationActive&&!customerPortalActive&&!suppressLoginSignOut)clearSessionView(loginMessage);});
+if(customerPortalActive&&supabase)mountCustomerPortal(root,{auth:supabase.auth,api:createApiClient({getSession:()=>supabase.auth.getSession()}),onExit:()=>{customerPortalActive=false;history.replaceState(null,'','/');clearSessionView();}});
+else if(registrationActive)enterRegistration(location.pathname==='/register/status'?'pending':'signup',registrationCallback);
+else if(supabase){
+  if(invitationActive)mountInvitationSetup(root,{auth:supabase.auth,callback:invitationCallback,
+    api:createApiClient({getSession:()=>supabase.auth.getSession()}),
+    onAccepted:identity=>{invitationActive=false;generation++;employee=identity;history.replaceState(null,'','/#dashboard');renderShell(true);}});
+  else (async()=>{try{const {data}=await supabase.auth.getSession();if(data.session){employee=(await api('/users/me')).employee;renderShell();}else renderLogin();}
+    catch(error){if(await openApplicant(error))return;if(error.status===403){try{await supabase.auth.signOut({scope:'local'});}catch{}}loginMessage=error.status===403?"Your account doesn't have access to EggTrack. Contact the farm administrator.":error.message;renderLogin();}})();
 }else{loginMessage='Sign-in is unavailable. Contact the farm administrator.';renderLogin();}

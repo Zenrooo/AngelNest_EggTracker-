@@ -1,0 +1,442 @@
+{
+  "info": {
+    "name": "EggTrack API - Live Demonstration",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "ITCC 14: send requests 01-06 in order with the existing EggTrack Local environment selected. baseUrl = http://127.0.0.1:3000; demoToken remains a private local environment value. Request 02 saves expense.expense_id as the collection variable expenseId; 03-05 use it automatically. Expense data is stored in session-only PostgreSQL practice tables and disappears when that database session ends. No permanent farm expense writes."
+  },
+  "variable": [
+    {
+      "key": "expenseId",
+      "value": "",
+      "type": "string",
+      "description": "Generated automatically by request 02. Do not enter a fixed ID."
+    }
+  ],
+  "item": [
+    {
+      "name": "01 GET Egg Sizes",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/egg-sizes",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "egg-sizes"
+          ]
+        },
+        "description": "Read egg sizes and unit prices from Supabase PostgreSQL public.egg_size. No authorization required."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Response is JSON', () => pm.response.to.be.json);",
+              "pm.test('Returns the four graded egg sizes and valid prices', () => {",
+              " const rows = pm.response.json().eggSizes;",
+              " pm.expect(rows).to.be.an('array').with.lengthOf(4);",
+              " pm.expect(rows.map(row => row.size_name)).to.eql(['Small','Medium','Large','Extra Large']);",
+              " pm.expect(rows.map(row => row.size_id)).to.eql(['SZ01','SZ02','SZ03','SZ04']);",
+              " rows.forEach(row => {",
+              "   pm.expect(row.unit_price).to.match(/^\\d+\\.\\d{2}$/);",
+              "   pm.expect(Number(row.unit_price)).to.be.above(0);",
+              " });",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 POST Create Expense",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{demoToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/expenses",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "expenses"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expense_date\": \"2026-12-01\",\n  \"category_id\": \"CT02\",\n  \"expense_desc\": \"Paper receipts for egg deliveries\",\n  \"amount\": \"125.50\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "Create one session-only practice expense. On a validated 201 response, save expense.expense_id as the collection variable expenseId. Repeating this request creates another practice row and replaces the active ID."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Clear the last run's ID so a failed create cannot reuse an old practice row.",
+              "pm.collectionVariables.unset('expenseId');",
+              "pm.variables.unset('expenseId');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201 Created', () => pm.response.to.have.status(201));",
+              "pm.test('Response is JSON', () => pm.response.to.be.json);",
+              "pm.test('Created expense matches all supplied fields', () => {",
+              " const row = pm.response.json().expense;",
+              " const sent = JSON.parse(pm.request.body.raw);",
+              " ['expense_date','category_id','expense_desc','amount'].forEach(key => pm.expect(row[key]).to.eql(sent[key]));",
+              " pm.expect(row.employee_id).to.eql('EMP-0001');",
+              "});",
+              "pm.test('Generated ID and Location identify the new expense', () => {",
+              " const row = pm.response.json().expense;",
+              " pm.expect(row.expense_id).to.match(/^EXP-\\d{6}$/);",
+              " pm.expect(pm.response.headers.get('Location')).to.eql('/api/expenses/' + row.expense_id);",
+              "});",
+              "pm.test('Save the validated expense ID as a collection variable', () => {",
+              " pm.response.to.have.status(201);",
+              " const row = pm.response.json().expense;",
+              " const sent = JSON.parse(pm.request.body.raw);",
+              " pm.expect(row.expense_id).to.match(/^EXP-\\d{6}$/);",
+              " ['expense_date','category_id','expense_desc','amount'].forEach(key => pm.expect(row[key]).to.eql(sent[key]));",
+              " pm.expect(row.employee_id).to.eql('EMP-0001');",
+              " pm.expect(pm.response.headers.get('Location')).to.eql('/api/expenses/' + row.expense_id);",
+              " pm.collectionVariables.set('expenseId', row.expense_id);",
+              " pm.expect(pm.collectionVariables.get('expenseId')).to.eql(row.expense_id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 GET Saved Expense",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{demoToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/expenses/{{expenseId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "expenses",
+            "{{expenseId}}"
+          ]
+        },
+        "description": "Fetch the new practice expense by the collection expenseId. Send 02 first. Expect the original description and amount 125.50."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Always resolve from this collection, even if an old environment has expenseId.",
+              "const id = pm.collectionVariables.get('expenseId');",
+              "pm.variables.set('expenseId', /^EXP-\\d{6}$/.test(id || '') ? id : 'RUN_REQUEST_02_FIRST');",
+              "if (!/^EXP-\\d{6}$/.test(id || '')) {",
+              " throw new Error('Send 02 POST Create Expense successfully before requests 03-05.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Returns the generated expense ID', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.expense_id).to.match(/^EXP-\\d{6}$/);",
+              "  pm.expect(row.expense_id).to.eql(pm.collectionVariables.get('expenseId'));",
+              "});",
+              "pm.test('Description matches this demonstration step', () => {",
+              "  pm.expect(pm.response.json().expense.expense_desc).to.eql(\"Paper receipts for egg deliveries\");",
+              "});",
+              "pm.test('Amount, date, category and practice operator are unchanged', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.amount).to.eql('125.50');",
+              "  pm.expect(row.expense_date).to.eql('2026-12-01');",
+              "  pm.expect(row.category_id).to.eql('CT02');",
+              "  pm.expect(row.employee_id).to.eql('EMP-0001');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 PATCH Correct Expense",
+      "request": {
+        "method": "PATCH",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{demoToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/expenses/{{expenseId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "expenses",
+            "{{expenseId}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expense_desc\": \"Receipt books for egg deliveries\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "Correct only expense_desc on the same practice expense. This API supports PATCH with expense_desc only. The amount stays 125.50."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Always resolve from this collection, even if an old environment has expenseId.",
+              "const id = pm.collectionVariables.get('expenseId');",
+              "pm.variables.set('expenseId', /^EXP-\\d{6}$/.test(id || '') ? id : 'RUN_REQUEST_02_FIRST');",
+              "if (!/^EXP-\\d{6}$/.test(id || '')) {",
+              " throw new Error('Send 02 POST Create Expense successfully before requests 03-05.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Returns the generated expense ID', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.expense_id).to.match(/^EXP-\\d{6}$/);",
+              "  pm.expect(row.expense_id).to.eql(pm.collectionVariables.get('expenseId'));",
+              "});",
+              "pm.test('Description matches this demonstration step', () => {",
+              "  pm.expect(pm.response.json().expense.expense_desc).to.eql(\"Receipt books for egg deliveries\");",
+              "});",
+              "pm.test('Amount, date, category and practice operator are unchanged', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.amount).to.eql('125.50');",
+              "  pm.expect(row.expense_date).to.eql('2026-12-01');",
+              "  pm.expect(row.category_id).to.eql('CT02');",
+              "  pm.expect(row.employee_id).to.eql('EMP-0001');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 GET Confirm Update",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{demoToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/expenses/{{expenseId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "expenses",
+            "{{expenseId}}"
+          ]
+        },
+        "description": "Fetch the same practice expense again from PostgreSQL to confirm the corrected description during this database session."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Always resolve from this collection, even if an old environment has expenseId.",
+              "const id = pm.collectionVariables.get('expenseId');",
+              "pm.variables.set('expenseId', /^EXP-\\d{6}$/.test(id || '') ? id : 'RUN_REQUEST_02_FIRST');",
+              "if (!/^EXP-\\d{6}$/.test(id || '')) {",
+              " throw new Error('Send 02 POST Create Expense successfully before requests 03-05.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Returns the generated expense ID', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.expense_id).to.match(/^EXP-\\d{6}$/);",
+              "  pm.expect(row.expense_id).to.eql(pm.collectionVariables.get('expenseId'));",
+              "});",
+              "pm.test('Description matches this demonstration step', () => {",
+              "  pm.expect(pm.response.json().expense.expense_desc).to.eql(\"Receipt books for egg deliveries\");",
+              "});",
+              "pm.test('Amount, date, category and practice operator are unchanged', () => {",
+              "  const row = pm.response.json().expense;",
+              "  pm.expect(row.amount).to.eql('125.50');",
+              "  pm.expect(row.expense_date).to.eql('2026-12-01');",
+              "  pm.expect(row.category_id).to.eql('CT02');",
+              "  pm.expect(row.employee_id).to.eql('EMP-0001');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 POST Invalid Expense",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{demoToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/expenses",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "expenses"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expense_date\": \"2026-12-01\",\n  \"category_id\": \"CT02\",\n  \"expense_desc\": \"Paper receipts for egg deliveries\",\n  \"amount\": \"-1.00\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "Intentionally send amount -1.00. The expected 400 INVALID_EXPENSE is a successful validation demonstration; it must not return a created expense."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('expenseIdBeforeInvalid', pm.collectionVariables.get('expenseId'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 400 Bad Request is expected', () => pm.response.to.have.status(400));",
+              "pm.test('Explains that the amount must be positive', () => {",
+              " const error = pm.response.json().error;",
+              " pm.expect(error.code).to.eql('INVALID_EXPENSE');",
+              " pm.expect(error.message).to.be.a('string').and.include('positive');",
+              "});",
+              "pm.test('No created expense or Location is returned', () => {",
+              " pm.expect(pm.response.json()).not.to.have.property('expense');",
+              " pm.expect(pm.response.headers.has('Location')).to.eql(false);",
+              "});",
+              "pm.test('The previously generated collection ID is unchanged', () => {",
+              " pm.expect(pm.collectionVariables.get('expenseId')).to.eql(pm.variables.get('expenseIdBeforeInvalid'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

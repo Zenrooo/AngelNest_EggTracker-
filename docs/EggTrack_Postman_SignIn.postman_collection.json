@@ -1,0 +1,96 @@
+{
+  "info": {
+    "name": "EggTrack - Private Postman Sign-in",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Use before recording. Select your existing EggTrack Final Local environment. Add supabaseUrl, supabasePublishableKey, signInEmail and signInPassword as private local values. Do not share/export populated values or open the console. This helper changes no farm records and does not modify the final collection. The response contains credentials: keep it off camera."
+  },
+  "item": [
+    {
+      "name": "Sign in privately with Supabase",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "noauth"
+        },
+        "url": "{{supabaseUrl}}/auth/v1/token?grant_type=password",
+        "header": [
+          {
+            "key": "apikey",
+            "value": "{{supabasePublishableKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{{signInBody}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const url = pm.environment.get('supabaseUrl') || '';",
+              "pm.environment.set('accessToken', '');",
+              "if (!/^https:\\/\\/(?:[a-z0-9.-]+|\\[[a-f0-9:]+\\])(?::[0-9]+)?$/i.test(url) || !pm.environment.get('supabasePublishableKey') || !pm.environment.get('signInEmail') || !pm.environment.get('signInPassword')) {",
+              "  pm.execution.skipRequest(); throw new Error('Set the private local sign-in variables before sending.');",
+              "}",
+              "pm.variables.set('signInBody', JSON.stringify({email:pm.environment.get('signInEmail').trim(),password:pm.environment.get('signInPassword')}));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let authPayload; try { authPayload = pm.response.json(); } catch { authPayload = {}; }",
+              "const success = pm.response.code === 200 && typeof authPayload?.access_token === 'string' && /^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(authPayload.access_token);",
+              "pm.test('Sign-in returned an access token', () => pm.expect(success).to.eql(true));",
+              "if (success) pm.environment.set('accessToken', authPayload.access_token);",
+              "pm.environment.set('signInPassword', ''); pm.variables.unset('signInBody');",
+              "pm.visualizer.set('<p>{{message}}</p>', {message:success ? 'Signed in. Return to the final collection and send 00 GET Verified Employee.' : 'Sign-in failed. Re-enter the private password and check your account.'});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verify signed-in employee (read only)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/users/me",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Active linked employee',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().employee.status).to.eql('Active');});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

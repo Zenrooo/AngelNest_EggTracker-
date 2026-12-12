@@ -1,4 +1,6 @@
 import {escapeHtml as esc, setBusy, showStatus, renderError} from './ui.js';
+import {mountEmployeeInvitations} from './invitations.js';
+import {mountRegistrationReview} from './registration-review.js';
 
 export const canManageEmployees = role => role === 'Farm Manager';
 export const employeePositions = ['Farm Manager', 'Farm Worker', 'Inventory Staff', 'Sales Staff', 'Accountant'];
@@ -55,17 +57,22 @@ function validate(form) {
 }
 
 export function mountEmployees(host, api, identity, {onAccessDenied = () => {}, onSelfChanged = () => {}, confirmChange = message => window.confirm(message)} = {}) {
+  let disposeInvitation=null,disposeRegistrationReview=null;
   let disposed = false, listVersion = 0, detailVersion = 0, records = [], current = null, saving = false, query = '', hasLoaded = false;
   if (!canManageEmployees(identity.position)) { host.innerHTML = '<p class="empty">Employee administration is limited to Farm Managers.</p>'; return () => {}; }
-  host.innerHTML = `<p class="helper employee-account-note">An employee record stores work details. Supabase Auth manages the login account, which requires a verified link to the employee. Account-link status is unavailable in this screen. Invitations will be added in a later milestone.</p>
+  host.innerHTML = `<p class="helper employee-account-note">An employee record stores work details. Supabase Auth manages the login account, which requires a verified link to the employee. Account-link status is unavailable until the invitation service checks the selected employee.</p>
     <div class="work-grid"><section class="panel form-panel"><h2>Add employee record</h2><form id="employee-create" novalidate>${fields('employee-create')}${status}<button class="button primary" type="submit">Save employee record</button></form></section>
     <section class="panel"><h2>Employee records</h2><form id="employee-filter" class="customer-search" role="search"><div class="field"><label for="employee-query">Find in loaded employees</label><input id="employee-query" type="search" maxlength="100" aria-describedby="employee-search-hint"></div><button class="button secondary" type="submit">Find</button><button class="text-button" type="button" data-clear-employees>Clear</button></form><p id="employee-search-hint" class="helper">Filters names, IDs, positions and status in the returned list only. The API returns up to 500 employees.</p><div data-employee-list aria-live="polite"></div></section></div>
-    <section class="panel employee-profile" hidden><h2>Employee details</h2><div data-employee-detail></div></section>`;
+    <section class="panel employee-profile" hidden><h2>Employee details</h2><div data-employee-detail></div></section>
+    <section class="panel employee-profile"><h2>Registration review</h2><div data-registration-review></div></section>`;
+  disposeRegistrationReview=mountRegistrationReview(host.querySelector('[data-registration-review]'),api,{onAccessDenied});
   const list = host.querySelector('[data-employee-list]'), search = host.querySelector('#employee-filter');
   function denied(error) {
     if (disposed || error.status !== 403) return false;
     // A revoked manager must no longer retain cached staff data or forms.
     records = []; current = null; listVersion++; detailVersion++;
+    disposeInvitation?.();
+    disposeRegistrationReview?.();
     host.innerHTML = '<p role="alert">Employee administration access was denied. Your employee permissions may have changed.</p>';
     onAccessDenied();
     return true;
@@ -96,6 +103,7 @@ export function mountEmployees(host, api, identity, {onAccessDenied = () => {}, 
   host.querySelector('[data-clear-employees]').addEventListener('click', () => { search.reset(); query = ''; if (hasLoaded) paintList(); });
   async function open(id) {
     if (saving) return;
+    disposeInvitation?.();disposeInvitation=null;
     const ticket = ++detailVersion, section = host.querySelector('.employee-profile'), detail = host.querySelector('[data-employee-detail]');
     section.hidden = false; current = null;
     detail.innerHTML = '<p role="status">Loading employee details…</p>';
@@ -106,6 +114,8 @@ export function mountEmployees(host, api, identity, {onAccessDenied = () => {}, 
       detail.innerHTML = `<p class="helper">${esc(user.employee_id)}</p><form id="employee-edit" novalidate>${fields('employee-edit', user, user.employee_id === identity.employee_id)}${status}<button class="button primary" type="submit">Save employee corrections</button></form>`;
       detail.querySelector('input').focus();
       detail.querySelector('form').addEventListener('submit', saveEdit);
+      detail.insertAdjacentHTML('beforeend','<section class="employee-invitation"><h3>Login invitation</h3><div data-employee-invitation></div></section>');
+      disposeInvitation=mountEmployeeInvitations(detail.querySelector('[data-employee-invitation]'),api,user,identity.employee_id);
     } catch (error) { if (!disposed && ticket === detailVersion && !denied(error)) renderError(detail, error.message, () => open(id)); }
   }
   host.addEventListener('click', event => {
@@ -150,6 +160,8 @@ export function mountEmployees(host, api, identity, {onAccessDenied = () => {}, 
       if (disposed) return;
       current = user;
       for (const key of ['fname','mname','lname','contact_no','position','status']) form.elements[key].value = user[key] ?? '';
+      disposeInvitation?.();
+      disposeInvitation=mountEmployeeInvitations(host.querySelector('[data-employee-invitation]'),api,user,identity.employee_id);
       if (id === identity.employee_id) onSelfChanged(user);
       showStatus(feedback, 'success', 'Employee corrections saved.');
       if (!await load() && !disposed) showStatus(feedback, 'warning', 'Corrections saved. The list could not refresh. Use Try again.');
@@ -160,6 +172,6 @@ export function mountEmployees(host, api, identity, {onAccessDenied = () => {}, 
     }
   }
   void load();
-  return () => { disposed = true; records = []; current = null; listVersion++; detailVersion++; };
+  return () => { disposed = true; disposeInvitation?.(); disposeRegistrationReview?.(); records = []; current = null; listVersion++; detailVersion++; };
 }
 

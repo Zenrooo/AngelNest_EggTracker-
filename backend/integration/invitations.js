@@ -90,7 +90,7 @@ test('employee invitation state machine with disposable PostgreSQL',async t=>{
    confirmed=false;await rejects(service.accept(employeeToken,job.invitation_id),403);confirmed=true;
    const result=await service.accept(employeeToken,job.invitation_id);
    assert.deepEqual(result,{employee_id:'EMP-0002',state:'accepted'});
-   assert.deepEqual(await service.accept(employeeToken,job.invitation_id),result);
+   await rejects(service.accept(employeeToken,job.invitation_id),409,'INVITATION_ALREADY_ACCEPTED');
    await rejects(service.revoke(managerToken,job.invitation_id),409);
    const dbForApp={query:(s,v)=>pg.query(s,v),write:db.write};
    const server=createFinalApp(dbForApp,auth).listen(0,'127.0.0.1');

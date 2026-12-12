@@ -162,6 +162,13 @@ try{
  await page.getByRole('cell',{name:'Corrected Employee',exact:true}).waitFor();
  await page.getByRole('button',{name:'Sign out',exact:true}).click();
  await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
+ // A real auth session with no active employee link must show a useful denial.
+ await pg.query("DELETE FROM employee_auth_link WHERE employee_id='EMP-0001'");
+ await page.locator('#login-email').fill('qa@example.invalid');await page.locator('#login-password').fill('fixture-password');
+ await page.getByRole('button',{name:'Sign in',exact:true}).click();
+ await page.getByText('Your account is not linked to an active employee. Contact the farm administrator.',{exact:true}).waitFor();
+ assert.equal(await page.locator('nav').count(),0);
+ console.log('PASS: unlinked account receives visible denial and no protected navigation');
  assert.deepEqual(errors,[]);
  console.log('PASS: restored active login, explicit sign-out and zero browser runtime errors');
 }finally{

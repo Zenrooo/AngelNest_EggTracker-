@@ -1,5 +1,7 @@
 # EggTrack
 
+The optional **NoSQL Database** page connects to a separate ITCC 33 coursework dataset. To configure it locally, keep MongoDB Community Server running and privately add `MONGODB_ENABLED=true`, `MONGODB_URI=mongodb://127.0.0.1:27017`, and `MONGODB_DB_NAME=eggtrack_db` to the root `.env`; restart the backend. Only an active linked Farm Manager can access the page. Existing sample documents are read-only in this interface; new documents can be created, edited and deleted. See [Phase 4A MongoDB integration](docs/EggTrack_Phase4A_MongoDB_Integration.md) for limitations and testing. Do not commit `.env`.
+
 EggTrack manages aggregate egg production, stock, sales and expenses for Golden Nest Poultry Farm. The Vite website signs staff in with Supabase Auth and calls the Express API. The API verifies each token, looks up the active employee and checks their role before accessing PostgreSQL.
 
 ## Local setup
@@ -34,7 +36,7 @@ Check `http://127.0.0.1:3000/api/health` for `mode: persistent`. The employee en
 - **Sales** use database unit prices and deduct sold eggs in the same transaction. Online orders represent completed sales. The website records walk-in tray sales.
 - **Expenses** support creation, history and description correction in the website. Employee mapping and resource permissions are enforced by Express.
 
-Staff administration and some correction operations are available only through the API. List endpoints cap result sizes. Pending orders and packing history are outside the current schema. [Resource definitions and role permissions](docs/EggTrack_Final_API_Design.md)
+Staff administration and some correction operations are available only through the API. List endpoints cap result sizes. Customer orders use the separate [storefront migration and fulfillment workflow](docs/EggTrack_Customer_Portal_Integration.md). Packing history remains outside the current schema. [Resource definitions and role permissions](docs/EggTrack_Final_API_Design.md)
 
 ## Tests and API demonstration
 
