@@ -1,0 +1,107 @@
+/* EggTrack design tokens (Phase 1), derived from the AngelNest Eggs logo.
+   Custom properties only: this file never styles an element by itself.
+
+   Loading order: style.css @imports this file first, and its own older :root palette
+   (green theme) still overrides the shared names (--color-primary, --color-bg, ...) on <html>.
+   The tokens are ALSO declared on .ui-base (and on toasts/dialogs, which are appended to
+   <body>), so any element inside class="ui-base" gets the new palette even on a page that
+   still loads style.css. Restyled pages put class="ui-base" on <body>.
+
+   Contrast (WCAG 2.x, normal text needs 4.5:1):
+     primary  #C2456B on white 4.9:1, on cream 4.7:1, white text on primary 4.9:1
+     primary-strong #9E3354 on primary-soft #FBE4EA 5.7:1
+     accent   #3F6E9C on white 5.4:1, on cream 5.1:1 (logo sky blue #4F7FAE was 4.2:1, darkened)
+     ink      #3B2C24 on cream 12.8:1        muted #75665B on white 5.5:1, on cream 5.3:1,
+     on primary-soft (selected rows) 4.6:1 — darkened from #7A6A5F in Phase 9
+     border-strong #97887E on white 3.4:1 (button and tab outlines need 3:1; was #A6968A, 2.9:1)
+     ink on gold #D9A441 5.9:1 (gold is a fill colour, never a text colour)
+     success #1D6B3A 6.5:1, warning #7A4D00 7.3:1, danger #B42318 6.6:1, info #2F5A85 7.2:1
+     on white; each stays above 4.5:1 on its own soft background.                           */
+:root, .ui-base, .ui-toast-region, .ui-dialog {
+  /* Brand */
+  --color-primary: #c2456b;
+  --color-primary-hover: #a8385a;
+  --color-primary-strong: #9e3354;
+  --color-primary-soft: #fbe4ea;
+  --color-accent: #3f6e9c;
+  --color-accent-hover: #335b82;
+  --color-accent-soft: #e5eef7;
+  --color-gold: #d9a441;
+  --color-gold-soft: #fbf0d9;
+
+  /* Surfaces and text */
+  --color-bg: #fff9f0;
+  --color-bg-staff: #faf8f5;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f7f2ec;
+  --color-ink: #3b2c24;
+  --color-muted: #75665b;
+  --color-border: #e7dccf;
+  --color-border-strong: #97887e;
+  --color-input-border: #8f7f73;
+
+  /* States: text colour + soft background + border for badges, alerts and stock */
+  --color-success: #1d6b3a;
+  --color-success-soft: #e6f4ea;
+  --color-success-border: #b9dfc6;
+  --color-warning: #7a4d00;
+  --color-warning-soft: #fdf0d5;
+  --color-warning-border: #ecc96f;
+  --color-danger: #b42318;
+  --color-danger-hover: #931c13;
+  --color-danger-soft: #fde8e6;
+  --color-danger-border: #f3c3bd;
+  --color-info: #2f5a85;
+  --color-info-soft: #e5eef7;
+  --color-info-border: #bcd0e6;
+  --color-focus: #3f6e9c;
+
+  /* Spacing: 4px scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Shape: two radii only (badges and toggles may still be fully round) */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-round: 999px;
+  --border: 1px solid var(--color-border);
+
+  /* Elevation */
+  --shadow-1: 0 1px 2px rgb(59 44 36 / 0.06), 0 1px 3px rgb(59 44 36 / 0.08);
+  --shadow-2: 0 8px 24px rgb(59 44 36 / 0.12), 0 2px 6px rgb(59 44 36 / 0.08);
+
+  /* Type */
+  --font-heading: "Nunito", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --text-xs: 0.75rem;   /* 12px */
+  --text-sm: 0.875rem;  /* 14px */
+  --text-md: 1rem;      /* 16px */
+  --text-lg: 1.125rem;  /* 18px */
+  --text-xl: 1.375rem;  /* 22px */
+  --text-2xl: 1.75rem;  /* 28px */
+  --text-3xl: 2.25rem;  /* 36px */
+  --leading-tight: 1.25;
+  --leading-normal: 1.55;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Controls */
+  --control-height: 44px;   /* minimum tap target */
+  --control-height-sm: 36px;
+  --focus-ring: 0 0 0 2px var(--color-focus); /* solid: 5.3:1 on white (was a 35% tint, about 1.6:1) */
+  --duration: 150ms;
+}
+/* Touch screens and narrow windows: small controls grow to the 44px tap target too (Phase 9). */
+@media (pointer: coarse), (max-width: 900px) {
+  :root, .ui-base, .ui-toast-region, .ui-dialog { --control-height-sm: 44px; }
+}

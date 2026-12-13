@@ -65,6 +65,8 @@ export function createEmployeeRegistrations({db,identityProvider}){
       return tx(user,false,async client=>{
         const linked=await client.query('SELECT employee_id FROM public.employee_auth_link WHERE auth_user_id=$1',[user.id]);
         if(linked.rows.length)throw problem(409,'ALREADY_LINKED','This account already has an employee link.');
+        // A customer identity can never become a staff identity.
+        if(await hasCustomerAccount(client,user.id))throw problem(409,'CUSTOMER_ACCOUNT','This email belongs to a customer account. Register a separate email for staff access.');
         const previous=(await client.query('SELECT * FROM public.employee_registration WHERE auth_user_id=$1',[user.id])).rows[0];
         if(previous){
           if(previous.verified_email!==email||previous.fname!==body.fname.trim()||previous.lname!==body.lname.trim())
@@ -78,7 +80,8 @@ export function createEmployeeRegistrations({db,identityProvider}){
     async own(user){
       verified(user);
       return tx(user,false,async client=>({registration:safe((await client.query('SELECT * FROM public.employee_registration WHERE auth_user_id=$1',[user.id])).rows[0]),
-        linked:(await client.query('SELECT employee_id FROM public.employee_auth_link WHERE auth_user_id=$1',[user.id])).rows.length>0}));
+        linked:(await client.query('SELECT employee_id FROM public.employee_auth_link WHERE auth_user_id=$1',[user.id])).rows.length>0,
+        customer:await hasCustomerAccount(client,user.id)}));
     },
     async list(user,state){
       if(!['pending','approved','rejected'].includes(state))throw problem(400,'INVALID_REGISTRATION','Use pending, approved or rejected.');

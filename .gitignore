@@ -6,6 +6,8 @@ node_modules/
 .env.*
 !.env.example
 !**/.env.example
+!backend/.env.staging.example
+!frontend/.env.staging.example
 
 # Machine-local certificates and API client state may contain credentials
 backend/certs/

@@ -44,7 +44,7 @@ export function mountRegistration(root,{auth,api,callback=null,mode='signup',onA
         form.elements.password.value='';form.elements.confirmation.value='';
         if(error&&!['user_already_exists','email_exists'].includes(error.code))throw Error(error.status===429?'Too many registration attempts. Wait and try again later.':'Registration could not be completed. Try again later or contact the farm administrator.');
         await auth.signOut({scope:'local'});
-        if(!disposed)content.innerHTML='<h1>Check your email</h1><p role="status">If registration can proceed, check your email for a verification link. After verification, sign in and request employee access. Registration does not grant farm access.</p>';
+        if(!disposed)content.innerHTML='<h1>Email verification required</h1><p role="status">Check your inbox (and spam folder) for a verification link. Open it in this browser to request employee access, or verify and then sign in from the staff page. Creating an account does not grant farm access until the Farm Manager approves it.</p>';
       }catch(error){if(!disposed)showStatus(feedback,'error',error.message?.startsWith('VITE_APP_ORIGIN')||error.message?.startsWith('This application is running')||error.message?.startsWith('Authentication requires')||['Employee registration is currently unavailable.','Too many registration attempts. Wait and try again later.','Registration could not be completed. Try again later or contact the farm administrator.'].includes(error.message)?error.message:'Registration could not be completed. Try again later or contact the farm administrator.');}
       finally{form.elements.password.value='';form.elements.confirmation.value='';busy=false;setBusy(button,false);}
     });
@@ -55,14 +55,18 @@ export function mountRegistration(root,{auth,api,callback=null,mode='signup',onA
       const result=await api('/registration-requests/me');if(disposed||ticket!==version)return;
       if(result.linked){
         try{const identity=(await api('/users/me')).employee;if(!disposed)onAuthorized(identity);}
-        catch{if(!disposed)content.innerHTML='<h1>Employee access unavailable</h1><p role="alert">Your linked employee access is unavailable. Contact the Farm Manager.</p>';}
+        catch(error){if(!disposed)content.innerHTML='<h1>Employee access unavailable</h1><p role="alert">'+(error.code==='EMPLOYEE_INACTIVE'?'Your account is linked to an employee record that is inactive. Contact the Farm Manager.':'Your linked employee access is unavailable. Contact the Farm Manager.')+'</p>';}
+        return;
+      }
+      if(result.customer){
+        content.innerHTML='<h1>Customer account</h1><p role="status">This email is registered as a customer account, so it cannot request staff access. Use <a href="/customer.html">Customer sign in</a>, or register a different email for staff access.</p>';
         return;
       }
       const registration=result.registration;
       if(registration){
-        const message={pending:'Your registration is awaiting approval from the Farm Manager.',approved:'Your registration was approved. Check your employee access with the Farm Manager.',rejected:'Your registration was rejected. Contact the Farm Manager for assistance.'}[registration.state];
-        content.innerHTML='<h1>Employee access</h1><p role="status">'+esc(message)+'</p><button class="button secondary" type="button" data-check-registration>Check approval status</button>';
-        content.querySelector('button').addEventListener('click',()=>void status());return;
+        const [heading,message,detail]={pending:['Pending manager approval','Your registration is awaiting approval from the Farm Manager.','The Farm Manager will confirm your identity and link this account to your employee record. Your role comes from that record.'],approved:['Approved','Your registration was approved.','Select Check approval status to open EggTrack. If access still fails, contact the Farm Manager.'],rejected:['Request rejected','Your registration was rejected. Contact the Farm Manager for assistance.','']}[registration.state]||['Employee access','Your registration status is unavailable.',''];
+        content.innerHTML='<h1>'+esc(heading)+'</h1><p role="status">'+esc(message)+'</p>'+(detail?'<p class="helper">'+esc(detail)+'</p>':'')+'<p class="helper">Request from '+esc(registration.fname+' '+registration.lname)+' ('+esc(registration.email)+').</p><button class="button secondary" type="button" data-check-registration>Check approval status</button>';
+        content.querySelector('[data-check-registration]').addEventListener('click',()=>void status());return;
       }
       const {data,error}=await auth.getUser();if(error)throw Error('Your session could not be verified. Sign in again.');
       if(disposed||ticket!==version)return;
@@ -78,7 +82,7 @@ export function mountRegistration(root,{auth,api,callback=null,mode='signup',onA
         catch(error){if(!disposed)showStatus(feedback,'error',error.message);}
         finally{busy=false;setBusy(button,false);}
       });
-    }catch(error){if(!disposed&&ticket===version){content.innerHTML='<h1>Employee access</h1><p role="alert">'+esc(error.code==='EMAIL_VERIFICATION_REQUIRED'?'Verify your email, then sign in again before requesting access.':error.message)+'</p><button class="button secondary" type="button">Try again</button>';content.querySelector('button').addEventListener('click',()=>void status());}}
+    }catch(error){if(!disposed&&ticket===version){content.innerHTML='<h1>'+(error.code==='EMAIL_VERIFICATION_REQUIRED'?'Email verification required':'Employee access')+'</h1><p role="alert">'+esc(error.code==='EMAIL_VERIFICATION_REQUIRED'?'Verify your email using the link we sent, then sign in again before requesting access.':error.message)+'</p><button class="button secondary" type="button">Try again</button>';content.querySelector('button').addEventListener('click',()=>void status());}}
   }
   async function start(){
     content.innerHTML='<p role="status">Checking registration availability…</p>';

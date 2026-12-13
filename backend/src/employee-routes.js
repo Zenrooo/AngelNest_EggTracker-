@@ -56,7 +56,9 @@ export function employeeRouter(db) {
     if (!/^EMP-\d{4}$/.test(id)) throw invalid('Use an employee ID in the format EMP-0000.');
     next();
   });
-  router.get('/', async (_req, res) => res.json({ users: (await db.query('SELECT ' + summaryColumns + ' FROM public.employee ORDER BY employee_id LIMIT 500')).rows }));
+  // account_linked lets the manager see which records already have a login (no Auth details exposed).
+  router.get('/', async (_req, res) => res.json({ users: (await db.query('SELECT ' + summaryColumns.split(',').map(c => 'e.' + c).join(',') +
+    ',EXISTS (SELECT 1 FROM public.employee_auth_link l WHERE l.employee_id=e.employee_id) AS account_linked FROM public.employee e ORDER BY e.employee_id LIMIT 500')).rows }));
   router.get('/:employeeId', async (req, res) => {
     const row = (await db.query('SELECT ' + columns + ' FROM public.employee WHERE employee_id=$1', [req.params.employeeId])).rows[0];
     if (!row) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Employee not found.' } });

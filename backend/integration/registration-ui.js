@@ -74,7 +74,7 @@ try{
   INSERT INTO employee_auth_link VALUES('${ids[0]}','EMP-0001');`);
  await pg.exec(readFileSync(new URL('../../supabase/proposals/employee_registrations.sql',import.meta.url),'utf8'));
  // Deliberately no invitation table: registration must not require its optional migration.
- await start();browser=await chromium.launch({channel:'msedge',headless:true});
+ await start();const windowStarted=Date.now();browser=await chromium.launch({channel:'msedge',headless:true});
  const applicant=await pageFor();let page=applicant.page;await page.goto(base+'/register');
  await page.locator('#registration-form').evaluate(f=>f.requestSubmit());await page.getByText('Enter 1 to 20 characters without control characters.',{exact:true}).waitFor();assert.equal(signups,0);
  for(const [width,height]of [[1366,900],[768,1024],[390,844]]){
@@ -110,6 +110,8 @@ try{
  await page.reload();await page.getByRole('heading',{name:'Dashboard',exact:true,level:1}).waitFor();
  await page.getByRole('button',{name:'Sign out',exact:true}).click();await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();await signin(page,1);await page.getByRole('heading',{name:'Dashboard',exact:true,level:1}).waitFor();
  console.log('PASS: manager review, explicit employee selection, confirmation, one account link, final status, approval refresh and normal worker sign-in/logout');
+ // Independent applicants share one loopback IP. Use the next real rate window.
+ await new Promise(resolve=>setTimeout(resolve,Math.max(0,61000-(Date.now()-windowStarted))));
  const rejected=await pageFor();await signup(rejected.page,2);await verify(rejected.page,2);
  await manager.page.locator('#registration-review-state').selectOption('pending');await manager.page.getByRole('button',{name:'Review registration '+users[2].email,exact:true}).click();
  manager.page.once('dialog',d=>d.accept());await manager.page.getByRole('button',{name:'Reject registration',exact:true}).click();await manager.page.getByText('Registration rejected.',{exact:true}).waitFor();

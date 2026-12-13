@@ -1,0 +1,11 @@
+/* Customer order cards (order-card.js): ordering page "My orders" and My Account.
+   Built on tokens.css + components.css. */
+.order-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+.order-card { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-4); background: var(--color-surface); border: var(--border); border-radius: var(--radius-md); }
+.order-card__top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+.order-card__id { font-family: var(--font-heading); font-size: var(--text-lg); }
+.order-card__date, .order-card__note { font-size: var(--text-sm); color: var(--color-muted); overflow-wrap: anywhere; }
+.order-card__status { font-size: var(--text-sm); }
+.order-card__items { padding-left: var(--space-5); font-size: var(--text-sm); }
+.order-card__total { display: flex; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-2); border-top: var(--border); font-size: var(--text-sm); }
+.order-card__total strong { font-size: var(--text-md); font-variant-numeric: tabular-nums; }

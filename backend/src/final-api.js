@@ -32,9 +32,23 @@ export function finalDatabase(env, root) {
     close: () => pool.end(),
   };
 }
-export function createFinalApp(db, auth, {invitations = {},registrations = {},corsOrigins=[],nosql=null} = {}) {
+// Browser routes handled by the staff single-page app (index.html).
+export const spaRoutes = ['/register', '/register/confirm', '/register/status', '/invite/accept', '/customer-portal'];
+export function createFinalApp(db, auth, {invitations = {},registrations = {},corsOrigins=[],nosql=null,frontendDir=null,trustProxy=false} = {}) {
   const app = express();
   app.disable('x-powered-by');
+  // Only when explicitly configured: the number of reverse-proxy hops in front of this server.
+  if (trustProxy !== false) app.set('trust proxy', trustProxy);
+  if (frontendDir) {
+    // Optional single-origin hosting: serve the built Vite pages next to the API.
+    const headers = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
+    const assets = express.static(frontendDir, { index: 'index.html', setHeaders: (res, file) => {
+      res.set(headers);
+      res.set('Cache-Control', /[\\/]assets[\\/]/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache');
+    } });
+    app.use((req, res, next) => req.path === '/api' || req.path.startsWith('/api/') ? next() : assets(req, res, next));
+    app.get(spaRoutes, (_req, res) => { res.set(headers).set('Cache-Control', 'no-cache'); res.sendFile('index.html', { root: frontendDir }); });
+  }
   if(corsOrigins.length)app.use('/api',corsMiddleware(corsOrigins));
   // Loopback deployment, same-origin Vite proxy; no permissive CORS or proxy trust.
   const requests = new Map();
@@ -49,6 +63,23 @@ export function createFinalApp(db, auth, {invitations = {},registrations = {},co
     next();
   });
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', application: 'EggTrack', mode: 'persistent' }));
+  // Public, read-only egg catalog (no login). Only sizes, prices and WHOLE trays available are
+  // returned: no raw egg counts, inventory history, staff, customer or financial data.
+  const catalogHits = new Map();
+  app.get('/api/public/catalog', async (req, res) => {
+    const now = Date.now();
+    for (const [key, value] of catalogHits) if (value.until <= now) catalogHits.delete(key);
+    const entry = catalogHits.get(req.ip) || { count: 0, until: now + 60000 };
+    catalogHits.set(req.ip, entry);
+    if (++entry.count > 30) { res.set('Retry-After', '60'); return fail(res, 429, 'RATE_LIMITED', 'Too many requests. Wait a minute and refresh.'); }
+    const { rows } = await db.query(`SELECT s.size_id, s.size_name, s.unit_price::text AS unit_price,
+        (s.unit_price * 30)::numeric(10,2)::text AS tray_price,
+        (COALESCE(i.available_stock, 0) / 30)::int AS trays_available
+      FROM public.egg_size s LEFT JOIN LATERAL (SELECT available_stock FROM public.inventory
+        WHERE size_id = s.size_id ORDER BY inventory_date DESC LIMIT 1) i ON true
+      ORDER BY s.size_id`);
+    res.json({ catalog: rows, eggs_per_tray: 30 });
+  });
   app.use('/api', invitationRouter(db,auth,invitations));
   app.use('/api', registrationRouter(db,auth,registrations));
   app.use('/api/customer', customerRouter(db,auth));
@@ -56,7 +87,9 @@ export function createFinalApp(db, auth, {invitations = {},registrations = {},co
     const { rows } = await db.query(`SELECT e.employee_id, e.fname, e.lname, e.position, e.status
       FROM public.employee_auth_link l JOIN public.employee e ON e.employee_id=l.employee_id
       WHERE l.auth_user_id=$1`, [req.authUser.id]);
-    if (rows.length !== 1 || rows[0].status !== 'Active' || !allowedRoles.includes(rows[0].position))
+    if (rows.length === 1 && rows[0].status !== 'Active')
+      return fail(res, 403, 'EMPLOYEE_INACTIVE', 'Your employee account is inactive. Contact the Farm Manager.');
+    if (rows.length !== 1 || !allowedRoles.includes(rows[0].position))
       return fail(res, 403, 'EMPLOYEE_ACCESS_DENIED', 'An active linked employee account is required.');
     req.employee = rows[0];
     next();

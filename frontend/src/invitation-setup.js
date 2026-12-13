@@ -9,7 +9,7 @@ export function mountInvitationSetup(root,{auth,api,callback,onAccepted}) {
   root.innerHTML='<main class="login-page"><section class="login-card"><div class="login-brand"><span class="brand">EggTrack</span><p>Employee account setup</p></div><h1>Employee invitation</h1><div data-setup-content></div></section></main>';
   const content=root.querySelector('[data-setup-content]');
   function failure(message){
-    content.innerHTML='<p role="alert">'+esc(message)+'</p><button class="button secondary" type="button" data-use-account>Sign in with an existing account</button><p><a href="/">Return to sign in</a></p>';
+    content.innerHTML='<p role="alert">'+esc(message)+'</p><button class="button secondary" type="button" data-use-account>Sign in with an existing account</button><p><a href="/index.html">Return to sign in</a></p>';
     content.querySelector('button').addEventListener('click',async()=>{
       try{const result=await auth?.signOut({scope:'local'});if(result?.error)throw result.error;if(!disposed)signIn();}
       catch{if(!disposed)failure('Sign-out could not be completed. Try again before changing accounts.');}
@@ -39,7 +39,7 @@ export function mountInvitationSetup(root,{auth,api,callback,onAccepted}) {
       if(disposed)return;
       content.innerHTML='<p class="helper">Your identity is eligible for employee '+esc(result.invitation.employee_id)+'. Your employee record determines your permissions.</p><form id="invitation-setup" novalidate>'+
         (passwordRequired?'<div class="field"><label for="setup-password">New password</label><input id="setup-password" name="password" type="password" autocomplete="new-password" aria-describedby="setup-password-hint" required><p class="field-hint" id="setup-password-hint">At least 8 characters. Additional Supabase password rules may apply.</p></div><div class="field"><label for="setup-confirm">Confirm new password</label><input id="setup-confirm" name="confirmation" type="password" autocomplete="new-password" required></div>':'<p class="helper">Your existing password will continue to work.</p>')+
-        '<p class="form-feedback" role="status"></p><button class="button primary" type="submit">Complete employee setup</button></form><p><a href="/">Return to sign in</a></p>';
+        '<p class="form-feedback" role="status"></p><button class="button primary" type="submit">Complete employee setup</button></form><p><a href="/index.html">Return to sign in</a></p>';
       content.querySelector('form').addEventListener('submit',async event=>{
         event.preventDefault();event.stopPropagation();if(busy)return;
         const form=event.target,feedback=form.querySelector('.form-feedback'),button=form.querySelector('button');

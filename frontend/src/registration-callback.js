@@ -14,5 +14,8 @@ export const registrationPath=typeof window!=='undefined'&&['/register','/regist
 export const registrationCallback=typeof window!=='undefined'&&window.location.pathname==='/register/confirm'
   ?captureRegistrationCallback(window.location.href,path=>window.history.replaceState(null,'',path)):null;
 // The customer confirmation destination is a separate Vite entry, using the same signup token checks.
-export const storefrontCallback=typeof window!=='undefined' && window.location.pathname==='/customer.html' && (window.location.hash||window.location.search)
+// Only URLs carrying Supabase auth parameters are treated as callbacks, so in-page links such as
+// /customer.html#orders keep their hash. Every callback is still validated by the function above.
+const authParameter=/(?:^|[?#&])(?:access_token|refresh_token|token_hash|type|code|error|error_code|error_description)=/;
+export const storefrontCallback=typeof window!=='undefined' && window.location.pathname==='/customer.html' && authParameter.test(window.location.hash+window.location.search)
   ?captureRegistrationCallback(window.location.href,path=>window.history.replaceState(null,'',path)):null;
