@@ -215,9 +215,13 @@
 .staff .staff-main .table-wrap td .ui-badge { vertical-align: middle; }
 /* Employees: whole words only (style.css breaks td text anywhere). The ID, badges and action stay on one line,
    names wrap only between words, and the .table-wrap scrolls sideways when the table is wider than the panel. */
-.staff .staff-main .employee-table :is(th, td) { overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.staff .staff-main :is(.employee-table, .sales-table) :is(th, td) { overflow-wrap: normal; word-break: normal; hyphens: manual; }
 .staff .staff-main .employee-table :is(th, td):not(:nth-child(2)) { white-space: nowrap; }
 .staff .staff-main .employee-table td:nth-child(2) { min-width: 14ch; }
+/* Sales history: the same rule; the Customer column (3rd) is the one that may wrap between words. */
+.staff .staff-main .sales-table :is(th, td):not(:nth-child(3)) { white-space: nowrap; }
+.staff .staff-main .sales-table td:nth-child(3) { min-width: 14ch; }
+.staff .staff-main .sales-summary { margin-top: var(--space-2); }
 .staff .staff-main .history-count { padding-top: var(--space-3); font-size: var(--text-sm); color: var(--color-muted); }
 .staff .staff-main .pagination { gap: var(--space-3); margin-top: var(--space-3); font-size: var(--text-sm); }
 .staff .staff-main .pagination .button { min-height: var(--control-height-sm); padding: 0 var(--space-3); }

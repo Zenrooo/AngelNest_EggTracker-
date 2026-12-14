@@ -55,7 +55,9 @@ const STAFF_POINTS = [
 loadBrandFonts();
 document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#faf8f5');
 let employee = null, page = 'dashboard', generation = 0, loginMessage = '', loginKind = 'error', signingOut = false, suppressLoginSignOut = false;
-const emptyFilters = () => ({expense:{q:'',category:'',from:'',to:''},production:{from:'',to:''},sales:{q:'',type:''}});
+const emptyFilters = () => ({expense:{q:'',category:'',from:'',to:''},production:{from:'',to:''},sales:{q:'',type:'',from:'',to:''}});
+// GET /api/sales returns the latest 500 sales (LIMIT 500 in backend/src/final-api.js).
+const SALES_LIST_LIMIT = 500;
 let editingId = null, salesPage = 0, expenseFilter = emptyFilters().expense, productionFilter = emptyFilters().production, salesFilter = emptyFilters().sales;
 let disposeCustomers = null, customerSelector = null;
 let disposeEmployees = null;
@@ -66,6 +68,8 @@ const resources = Object.fromEntries(Object.entries({
   inventory:['/inventory','inventory'], sales:['/sales','sales'], expenses:['/expenses','expenses'], categories:['/expense-categories','categories'],
   // Customer orders (Farm Manager / Sales Staff): the top bar's pending count and the dashboard.
   staffOrders:['/staff/orders','orders'],
+  // Customer names for the Sales history search. Same read roles as /sales (Manager, Sales Staff, Accountant).
+  customers:['/customers','customers'],
 }).map(([key,[path,property]]) => [key,{path,property,status:'idle',data:null,error:null,version:0,promise:null,loadedAt:0}]));
 const can = kind => ({production:['Farm Manager','Farm Worker'], sale:['Farm Manager','Sales Staff'], sales:['Farm Manager','Sales Staff','Accountant'], expenses:['Farm Manager','Accountant']}[kind] || []).includes(employee?.position);
 // Sidebar links follow the backend read permissions: a role never sees a link to a page it cannot
@@ -86,9 +90,9 @@ const categoryName = id => values('categories').find(row => row.category_id === 
 const region = name => `<div data-region="${name}"></div>`;
 const statusRegion = key => `<p class="form-feedback" data-status="${key}" role="status" tabindex="-1"></p>`;
 const numeric = text => ({text, numeric:true});
-function table(caption, headings, rows, empty = 'No records yet.', foot = '') {
+function table(caption, headings, rows, empty = 'No records yet.', foot = '', className = '') {
   if (!rows.length) return renderEmpty(empty);
-  return `<div class="table-wrap" role="region" aria-label="${esc(caption)}" tabindex="0"><table><caption class="sr-only">${esc(caption)}</caption><thead><tr>${headings.map(h=>`<th scope="col"${h.numeric?' class="numeric"':''}>${esc(h.text || h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map((cell,i)=>`<td${headings[i]?.numeric?' class="numeric"':''}>${cell}</td>`).join('')}</tr>`).join('')}</tbody>${foot}</table></div>`;
+  return `<div class="table-wrap" role="region" aria-label="${esc(caption)}" tabindex="0"><table${className?` class="${className}"`:''}><caption class="sr-only">${esc(caption)}</caption><thead><tr>${headings.map(h=>`<th scope="col"${h.numeric?' class="numeric"':''}>${esc(h.text || h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map((cell,i)=>`<td${headings[i]?.numeric?' class="numeric"':''}>${cell}</td>`).join('')}</tr>`).join('')}</tbody>${foot}</table></div>`;
 }
 function input(form, name, label, {type='text',value='',attrs='',hint='',prefix=''} = {}) {
   const id = `${form}-${name}`;
@@ -105,21 +109,33 @@ function counted(count, singular) { return `${qty(count)} ${singular}${count===1
 function historyCount(count, noun, limit=500) { return `<p class="history-count">${counted(count,noun)}${count>=limit?' shown (list limit reached)':''}</p>`; }
 // Sales history rows. The Sale Type badge marks online orders that were recorded automatically.
 function saleRows(rows) {
+  const names=customerNames();
   return rows.map(row=>{
     const d=details.get(row.sale_no);
     const line = key => d?.data?.lines.map(item=>esc(key(item))).join('<br>') || (d?.error?'<span>Unavailable</span>':'<span>Loading…</span>');
-    return [esc(formatDate(row.sale_date)),esc(row.sale_no),statusBadge(row.sale_type),line(item=>sizeName(item.size_id)),line(item=>`${qty(Math.floor(item.quantity/30))}${item.quantity%30?' + loose eggs':''}`),line(item=>qty(item.quantity)),esc(formatPeso(row.total_amount)),`<span class="row-actions">${d?.error?`<button class="text-button" data-retry-sale="${esc(row.sale_no)}">Try again</button>`:''}<button class="text-button" type="button" data-invoice="${esc(row.sale_no)}">Invoice<span class="sr-only"> ${esc(row.sale_no)}</span></button></span>`];
+    const customer = !row.customer_id ? '<span aria-hidden="true">—</span><span class="sr-only">No customer</span>' : esc(names.get(row.customer_id) || row.customer_id);
+    return [esc(formatDate(row.sale_date)),esc(row.sale_no),customer,statusBadge(row.sale_type),line(item=>sizeName(item.size_id)),line(item=>`${qty(Math.floor(item.quantity/30))}${item.quantity%30?' + loose eggs':''}`),line(item=>qty(item.quantity)),esc(formatPeso(row.total_amount)),`<span class="row-actions">${d?.error?`<button class="text-button" data-retry-sale="${esc(row.sale_no)}">Try again</button>`:''}<button class="text-button" type="button" data-invoice="${esc(row.sale_no)}">Invoice<span class="sr-only"> ${esc(row.sale_no)}</span></button></span>`];
   });
 }
 // History filters (in memory, over the loaded list). An empty filter keeps the original counts.
 const dateMatch = (value, {from, to}) => (!from || value >= from) && (!to || value <= to);
 function filteredProduction() { return values('production').filter(row => dateMatch(row.production_date, productionFilter)); }
-function filteredSales() {
-  const q = salesFilter.q.trim().toLowerCase();
-  return values('sales').filter(row => (!salesFilter.type || row.sale_type === salesFilter.type) && (!q || row.sale_no.toLowerCase().includes(q)));
+// Customer ID -> name, rebuilt only when the customer list reloads. If the list cannot load,
+// the Sales search still matches sale numbers and customer IDs.
+let customerIndex = {version:-1, names:new Map()};
+function customerNames() {
+  const resource = resources.customers;
+  if (customerIndex.version !== resource.version) customerIndex = {version:resource.version, names:new Map(values('customers').map(row => [row.customer_id, row.customer_name]))};
+  return customerIndex.names;
 }
+function filteredSales() {
+  const {type} = salesFilter, q = salesFilter.q.trim().toLowerCase(), names = customerNames();
+  return values('sales').filter(row => (!type || row.sale_type === type) && dateMatch(row.sale_date, salesFilter)
+    && (!q || [row.sale_no, row.customer_id, names.get(row.customer_id)].some(text => text?.toLowerCase().includes(q))));
+}
+const salesFiltered = () => Boolean(salesFilter.q.trim() || salesFilter.type || salesFilter.from || salesFilter.to);
 function filterSummary(shown, total, noun) { return `<p class="history-count">${counted(shown,noun)} of ${qty(total)} match the filter</p>`; }
-const clearFilterButton = action => `<button class="text-button" type="button" data-action="${action}">Clear filter</button>`;
+const clearFilterButton = (action, label = 'Clear filter') => `<button class="text-button" type="button" data-action="${action}">${label}</button>`;
 // Latest stock per egg size (a size without an inventory snapshot has no stock). The state uses
 // the same full-tray thresholds customers see in the shop (store-catalog.js availability()).
 function stockRows() {
@@ -204,11 +220,21 @@ const views = {
     return table('Available inventory',['Egg size',numeric('Loose eggs'),numeric('Full trays'),numeric('Total eggs')],rows.map(r=>[esc(sizeName(r.size_id)),qty(r.available_stock%30),qty(Math.floor(r.available_stock/30)),qty(r.available_stock)]),'No inventory recorded yet.',foot);
   }},
   saleForm:{keys:['sizes'],form:true,render:()=>values('sizes').length?`<form id="sale-form" data-kind="sale" novalidate>${dateInput('sale',true)}<div class="field"><label for="sale-type">Sale type</label><select id="sale-type" name="sale_type"><option value="Walk-in">Walk-in</option><option value="Online">Completed online sale</option></select><p class="helper">Online entries record completed sales.</p></div><div data-sale-customer-picker></div>${select('sale','size_id','Egg size',values('sizes'),'size_id','size_name')}<div class="field"><label for="sale-unit">Sell by</label><select id="sale-unit" name="unit"><option value="trays">Full trays (30 eggs)</option><option value="eggs">Single eggs</option></select></div>${input('sale','trays','Trays sold',{type:'number',value:'1',attrs:'min="1" max="33333" step="1" inputmode="numeric" required',hint:'Each tray is 30 eggs. Stock is deducted when you save.'})}<p class="helper" id="sale-stock"></p><p class="calculation" aria-live="polite">Estimated total <output id="sale-total"></output></p>${statusRegion('sale')}${submit('Save sale')}</form>`:renderEmpty('No egg sizes are available. Ask the farm administrator.')},
-  salesFilter:{keys:[],form:true,render:()=>`<form id="sales-filter" class="history-filter" role="search" aria-label="Filter sales history" novalidate><div class="field"><label for="sales-filter-q">Search sale number</label><input id="sales-filter-q" name="q" type="search" maxlength="20"></div><div class="field"><label for="sales-filter-type">Sale type</label><select id="sales-filter-type" name="type"><option value="">All types</option><option value="Walk-in">Walk-in</option><option value="Online">Online</option></select></div>${clearFilterButton('clear-sales-filter')}</form>`},
-  salesHistory:{keys:['sales','sizes'],state:()=>[salesFilter,salesPage,[...details.values()].map(d=>d.version||0)],render:()=>{
-    const all=values('sales'),rows=filteredSales(),start=salesPage*10,filtered=Boolean(salesFilter.q.trim()||salesFilter.type);
-    return table('Sales history',['Date','Sale number','Type','Egg size',numeric('Trays'),numeric('Eggs'),numeric('Amount'),'Actions'],saleRows(rows.slice(start,start+10)),filtered?'No sales match this filter.':'No sales recorded yet.')
-      +(filtered?filterSummary(rows.length,all.length,'sale'):historyCount(all.length,'sale'))
+  // Sales history filters run in the browser over the loaded list (no extra requests per keystroke).
+  salesFilter:{keys:[],form:true,render:()=>`<form id="sales-filter" class="history-filter" role="search" aria-label="Filter sales history" novalidate><div class="field"><label for="sales-filter-q">Sale number or customer</label><input id="sales-filter-q" name="q" type="search" maxlength="50" autocomplete="off"></div><div class="field"><label for="sales-filter-type">Sale type</label><select id="sales-filter-type" name="type"><option value="">All</option><option value="Walk-in">Walk-in</option><option value="Online">Online</option></select></div><div class="field"><label for="sales-filter-from">From</label><input id="sales-filter-from" name="from" type="date"></div><div class="field"><label for="sales-filter-to">To</label><input id="sales-filter-to" name="to" type="date"></div>${clearFilterButton('clear-sales-filter','Clear filters')}</form>`},
+  // Count and total of the matching sales. Its container is a persistent live region (see pageMarkup).
+  salesSummary:{keys:[],soft:['sales','customers'],state:()=>salesFilter,render:()=>{
+    if(resources.sales.status!=='ready')return '';
+    const all=values('sales'),rows=filteredSales();
+    let total=0n;for(const row of rows){try{total+=toCentavos(row.total_amount);}catch{/* Skip malformed amounts. */}}
+    return `<p class="calculation sales-summary">Showing ${qty(rows.length)} of ${counted(all.length,'sale')}<output>${salesFiltered()?'Filtered total':'Total'} ${esc(formatCentavos(total))}</output></p>`
+      +(resources.customers.status==='error'?'<p class="helper">Customer names could not be loaded. Search still matches sale numbers and customer IDs.</p>':'');
+  }},
+  salesHistory:{keys:['sales','sizes'],soft:['customers'],state:()=>[salesFilter,salesPage,[...details.values()].map(d=>d.version||0)],render:()=>{
+    const all=values('sales'),rows=filteredSales(),start=salesPage*10,{from,to}=salesFilter;
+    const empty=!all.length?'No sales recorded yet.':from&&to&&from>to?'No sales match these filters. The From date is after the To date.':'No sales match these filters.';
+    return table('Sales history',['Date','Sale number','Customer','Type','Egg size',numeric('Trays'),numeric('Eggs'),numeric('Amount'),'Actions'],saleRows(rows.slice(start,start+10)),empty,'','sales-table')
+      +(all.length>=SALES_LIST_LIMIT?`<p class="history-count">The list shows the latest ${qty(SALES_LIST_LIMIT)} sales.</p>`:'')
       +(rows.length>10?`<div class="pagination"><button class="button secondary" data-sales-page="${salesPage-1}" ${salesPage===0?'disabled':''}>Previous</button><span>Page ${salesPage+1} of ${Math.ceil(rows.length/10)}</span><button class="button secondary" data-sales-page="${salesPage+1}" ${(start+10)>=rows.length?'disabled':''}>Next</button></div>`:'');
   }},
   expenseForm:{keys:['categories'],form:true,render:()=>values('categories').length?`<form id="expense-form" data-kind="expense" novalidate>${dateInput('expense')}${select('expense','category_id','Category',values('categories'),'category_id','category_name')}${input('expense','description','Description',{attrs:'maxlength="100" required',hint:'Up to 100 characters.'})}${input('expense','amount','Amount',{type:'text',prefix:'₱',attrs:'inputmode="decimal" required',hint:'Positive amount, up to two decimal places.'})}${statusRegion('expense')}${submit('Save expense')}</form>`:renderEmpty('No expense categories are available. Ask the farm administrator.')},
@@ -247,7 +273,7 @@ function pageContent() {
   // Each module page: form card (when the role may record), then the history with its filters.
   if(page==='production')return `<div class="work-grid${can('production')?'':' single-column'}">${can('production')?panel('Record production',region('productionForm'),'form-panel'):''}${panel('Production history',region('productionFilter')+region('productionHistory'))}</div>`;
   if(page==='inventory')return `${region('inventoryCards')}${panel('Stock detail',`<p class="helper">1 tray = 30 eggs. Full trays and loose eggs show how available stock divides into groups of 30.</p>${region('inventory')}<p class="helper">Packing eggs into trays isn't available in this version.</p>`)}`;
-  if(page==='sales')return can('sales')?`<div class="work-grid${can('sale')?'':' single-column'}">${can('sale')?panel('Record a sale',region('saleForm'),'form-panel'):''}${panel('Sales history',region('salesFilter')+region('salesHistory'))}</div>`:panel('Sales',renderEmpty("Your account doesn't have permission to view sales."));
+  if(page==='sales')return can('sales')?`<div class="work-grid${can('sale')?'':' single-column'}">${can('sale')?panel('Record a sale',region('saleForm'),'form-panel'):''}${panel('Sales history',region('salesFilter')+'<div data-region="salesSummary" aria-live="polite" aria-atomic="true"></div>'+region('salesHistory'))}</div>`:panel('Sales',renderEmpty("Your account doesn't have permission to view sales."));
   return can('expenses')?`<div class="work-grid">${panel('Add expense',region('expenseForm'),'form-panel')}${panel('Expense history',region('expenseFilter')+region('expenseHistory'))}</div>`:panel('Expenses',renderEmpty("Your account doesn't have permission to view expenses."));
 }
 function paintRegions(forceName) {
@@ -323,8 +349,9 @@ function loadPendingOrders() {
 }
 function loadPage() {
   loadPendingOrders();
-  const keys={dashboard:['summary','sizes','inventory',...(can('sales')?['sales']:[]),...(can('expenses')?['expenses']:[])],production:['sizes','production'],inventory:['sizes','inventory'],sales:can('sales')?['sizes','inventory','sales']:[],expenses:can('expenses')?['categories','expenses']:[],customers:[],employees:[],nosql:[],orders:[],reports:[]}[page];
-  void Promise.all(keys.map(key=>loadResource(key))).then(()=>page==='sales'?hydrateSales():null);
+  const keys={dashboard:['summary','sizes','inventory',...(can('sales')?['sales']:[]),...(can('expenses')?['expenses']:[])],production:['sizes','production'],inventory:['sizes','inventory'],sales:can('sales')?['sizes','inventory','sales','customers']:[],expenses:can('expenses')?['categories','expenses']:[],customers:[],employees:[],nosql:[],orders:[],reports:[]}[page];
+  // Customer names refresh when the Sales page opens if older than 30 seconds (new customers show by name).
+  void Promise.all(keys.map(key=>loadResource(key,key==='customers'&&resources.customers.status==='ready'&&Date.now()-resources.customers.loadedAt>30000))).then(()=>page==='sales'?hydrateSales():null);
 }
 function renderShell(focus=false) {
   disposeOrders?.();disposeOrders=null;
@@ -569,7 +596,7 @@ root.addEventListener('input',event=>{
   const form=event.target.closest('form');if(!form)return;
   if(form.id==='expense-filter'){const data=formData(form);expenseFilter={q:data.q||'',category:data.category||'',from:data.from||'',to:data.to||''};paintRegions('expenseHistory');return;}
   if(form.id==='production-filter'){const data=formData(form);productionFilter={from:data.from||'',to:data.to||''};paintRegions('productionHistory');return;}
-  if(form.id==='sales-filter'){const data=formData(form);salesFilter={q:data.q||'',type:data.type||''};salesPage=0;paintRegions('salesHistory');void hydrateSales();return;}
+  if(form.id==='sales-filter'){const data=formData(form);salesFilter={q:data.q||'',type:data.type||'',from:data.from||'',to:data.to||''};salesPage=0;paintRegions('salesHistory');void hydrateSales();return;}
   if(form.dataset.validated)validate(form,false);
   if(form.dataset.duplicate){delete form.dataset.duplicate;form.querySelector('[type="submit"]').textContent='Save expense';message('expense','status','');}
   updateCalculations();
