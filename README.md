@@ -1,58 +1,141 @@
-# EggTrack
+# EggTrack — Golden Nest Poultry Farm
 
-The optional **NoSQL Database** page connects to a separate ITCC 33 coursework dataset. To configure it locally, keep MongoDB Community Server running and privately add `MONGODB_ENABLED=true`, `MONGODB_URI=mongodb://127.0.0.1:27017`, and `MONGODB_DB_NAME=eggtrack_db` to the root `.env`; restart the backend. Only an active linked Farm Manager can access the page. Existing sample documents are read-only in this interface; new documents can be created, edited and deleted. See [Phase 4A MongoDB integration](docs/EggTrack_Phase4A_MongoDB_Integration.md) for limitations and testing. Do not commit `.env`.
+EggTrack manages egg production, inventory, walk-in sales, online customer orders, expenses and employees for Golden Nest Poultry Farm.
 
-EggTrack manages aggregate egg production, stock, sales and expenses for Golden Nest Poultry Farm. The Vite website signs staff in with Supabase Auth and calls the Express API. The API verifies each token, looks up the active employee and checks their role before accessing PostgreSQL.
+- **Frontend:** Vite + vanilla JavaScript (`frontend/`). Pages: `index.html` serves the public egg catalog at `/` (homepage) and the staff app at `/index.html` (one entry, `src/entry.js`, picks the page); customer storefront `customer.html`, password recovery `recovery.html`. `/store.html` still shows the catalog.
+- **Backend:** Node.js + Express REST API (`backend/`). Verifies every Supabase session and checks the employee role or customer link in PostgreSQL.
+- **Auth:** Supabase Authentication (email + password, email confirmation, password recovery).
+- **Database:** Supabase PostgreSQL. MongoDB (`eggtrack_db`) is an optional, separate coursework dataset used only by the NoSQL Database page.
 
-## Local setup
-
-Use Node.js 24.0 or later with npm. On Windows, use the commands below from the repository root. Install dependencies on a fresh checkout with:
+## 1. Get the code
 
 ```powershell
+git clone https://github.com/Zenrooo/AngelNest_EggTracker-.git
+Set-Location AngelNest_EggTracker-
+git checkout feature/eggtrack-auth-and-customer-portal
 npm.cmd ci --prefix backend
 npm.cmd ci --prefix frontend
 ```
 
-Keep the existing private configuration on a configured installation. On a fresh installation, configure these settings locally.
+Requires Node.js 24 or later.
 
-| File | Variables | Purpose |
+## 2. Configure (private files, never committed)
+
+```powershell
+Copy-Item .env.example .env
+Copy-Item frontend/.env.example frontend/.env.local
+```
+
+| File | Variables | Notes |
 |---|---|---|
-| Root `.env` | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Supabase project and public client key used to verify sessions |
-| Root `.env` | `DATABASE_URL`, optional `DATABASE_CA_CERT`, optional `PORT` | PostgreSQL Session pooler on port 5432, trusted CA path and local API port |
-| `frontend/.env.local` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | Same Supabase project and public client key for browser sign-in |
+| `.env` (repository root) | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `DATABASE_URL`, optional `DATABASE_CA_CERT` | Backend only. `DATABASE_URL` is the Supabase **Session pooler** URI on port 5432 (Dashboard → Connect). |
+| `.env` | `EGGTRACK_REGISTRATION_ENABLED`, `SUPABASE_SECRET_KEY` | Only for employee self-registration (section 5). The secret key stays on the server. |
+| `frontend/.env.local` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | Public values only. |
 
-Both applications also accept the existing aliases `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Vite embeds public configuration at startup or build time. Keep passwords, database URIs and privileged keys out of browser variables. The backend verifies the database certificate. A staff account needs a Supabase Auth identity linked by `employee_auth_link` to one active employee with a recognized role.
+The older `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` names also work in both files. Share real values with teammates privately (not on GitHub or in group chats that get archived).
 
-## Start the application
+## 3. Run
 
-In one terminal, run `npm.cmd start --prefix backend`. In another, run `npm.cmd run dev --prefix frontend`. Open **http://127.0.0.1:5173** and sign in with the existing staff email and password. Vite proxies `/api` to loopback port 3000. Reuse running servers when available.
+Terminal 1 — API:
 
-Check `http://127.0.0.1:3000/api/health` for `mode: persistent`. The employee endpoint requires a bearer token. The separate `defense` command starts the historical practice server.
+```powershell
+npm.cmd start --prefix backend
+```
 
-## Supported operations
+Terminal 2 — website:
 
-- **Dashboard** shows farm-wide production, stock and role-appropriate financial totals across recorded dates.
-- **Production and inventory** track quantities by egg size. Stock-changing entries use the current Manila date. Each full tray represents 30 eggs of the same size.
-- **Sales** use database unit prices and deduct sold eggs in the same transaction. Online orders represent completed sales. The website records walk-in tray sales.
-- **Expenses** support creation, history and description correction in the website. Employee mapping and resource permissions are enforced by Express.
+```powershell
+npm.cmd run dev --prefix frontend
+```
 
-Staff administration and some correction operations are available only through the API. List endpoints cap result sizes. Customer orders use the separate [storefront migration and fulfillment workflow](docs/EggTrack_Customer_Portal_Integration.md). Packing history remains outside the current schema. [Resource definitions and role permissions](docs/EggTrack_Final_API_Design.md)
+| Page | URL |
+|---|---|
+| Public egg catalog (homepage) | http://127.0.0.1:5173/ |
+| Staff sign in / dashboard | http://127.0.0.1:5173/index.html |
+| Customer storefront | http://127.0.0.1:5173/customer.html |
+| Customer account | http://127.0.0.1:5173/customer-portal |
+| Password recovery | http://127.0.0.1:5173/recovery.html |
+| Employee registration | http://127.0.0.1:5173/register (when enabled) |
+| API health | http://127.0.0.1:3000/api/health |
 
-## Tests and API demonstration
+Always use the same address (`127.0.0.1` **or** `localhost`) — sessions and email links are tied to the exact origin.
+
+**Why a teammate cannot open your `127.0.0.1` link:** `127.0.0.1`/`localhost` always means "this computer". Each teammate either runs EggTrack on their own PC with the same private `.env` values (it connects to the same Supabase project and data), or you deploy one shared HTTPS site (section 7).
+
+## 4. Accounts and roles
+
+A Supabase Dashboard login (for managing the project) is **not** an EggTrack account. EggTrack accounts are Supabase Auth users that are **linked** to farm records:
+
+- **Staff:** an Auth user linked (in `employee_auth_link`) to one *active* employee record. The record's position decides permissions: Farm Manager, Farm Worker, Inventory Staff, Sales Staff, Accountant. Nobody chooses their own role.
+- **Customers:** an Auth user linked (in `customer_auth_link`) to one customer record created from their own verified signup. A customer account can never become staff, and staff accounts cannot use the storefront.
+
+Links are never made by matching names, emails or phone numbers, and the API never trusts a customer or employee ID sent by the browser. This prevents someone from claiming another person's records or permissions.
+
+| Area | Farm Manager | Sales Staff | Accountant | Farm Worker | Inventory Staff |
+|---|---|---|---|---|---|
+| Record production | ✓ | | | ✓ | |
+| View production / inventory | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Record sales, manage customer orders | ✓ | ✓ | | | |
+| View sales / revenue | ✓ | ✓ | ✓ | | |
+| Expenses | ✓ (and delete) | | ✓ | | |
+| Customers | ✓ | ✓ | list only | | |
+| Employees, registration approval, NoSQL page | ✓ | | | | |
+
+**Linking a staff account manually (database owner only, when registration is off):** in Supabase → Authentication → Users copy the person's User UID, make sure their employee record exists in EggTrack, then run in the SQL Editor:
+
+```sql
+INSERT INTO public.employee_auth_link (auth_user_id, employee_id) VALUES ('<user-uid>', 'EMP-0002');
+```
+
+## 5. Employee self-registration (optional, off by default)
+
+Flow: employee opens **Create Account** on the staff sign-in page → verifies email → requests access → Farm Manager opens **Employees → Registration review**, selects the matching employee record and approves → the employee signs in with that record's permissions.
+
+To turn it on:
+
+1. Supabase → SQL Editor → run `supabase/migrations/202612130001_employee_registration.sql` once (additive; creates `employee_registration` and `registration_rate_limit`).
+2. Supabase → Settings → API Keys → copy the **secret** key into the root `.env` as `SUPABASE_SECRET_KEY` (server only).
+3. Set `EGGTRACK_REGISTRATION_ENABLED=true` in `.env` and restart the backend. The startup log shows `Employee registration: enabled`.
+
+Only active non-manager records without an existing login can be approved; Farm Manager accounts must be linked manually.
+
+## 6. Supabase Dashboard settings (Authentication)
+
+1. **URL Configuration** → Site URL: `http://127.0.0.1:5173` (or your hosted HTTPS URL). Redirect URLs: add `http://127.0.0.1:5173/**` and `http://localhost:5173/**` (plus `https://<your-site>/**` when hosted). If a redirect URL is missing, Supabase sends users to the Site URL instead.
+2. **Sign In / Providers → Email:** keep *Confirm email* on.
+3. **Email delivery:** Supabase's built-in email service only delivers to members of your Supabase organization's team and allows only a few emails per hour. For demos either invite teammates' test emails to the Supabase team, or configure custom SMTP under **Authentication → Emails → SMTP Settings**. The app works with either.
+4. **Email Templates:** the default *Confirm signup* and *Reset Password* templates work as-is. Optionally, to stop email link scanners from using up reset links, change the Reset Password link to `<a href="{{ .SiteURL }}/recovery.html#token_hash={{ .TokenHash }}">Reset your EggTrack password</a>` (set Site URL without a trailing slash).
+
+Password recovery: the "Forgot password?" links on the staff and customer sign-in pages open `/recovery.html`; the email link brings the user back there to set a new password, then to the matching sign-in page. Recovery never grants farm access by itself — staff still need an active employee link.
+
+## 7. Hosting one shared HTTPS site (manual)
+
+The backend can serve the built frontend, so one Node web service is enough (for example Render, Railway or Fly.io):
+
+1. Create a web service from this repository/branch with Node 24.
+2. Build command: `npm ci --prefix backend && npm ci --prefix frontend && npm run build --prefix frontend`
+3. Start command: `npm start --prefix backend`
+4. Environment variables (in the host's secret settings, not in Git): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `DATABASE_URL` (and `DATABASE_CA_CERT` if needed), `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (used at build time), `HOST=0.0.0.0`, `SERVE_FRONTEND=true`, `TRUST_PROXY=1`, `MONGODB_ENABLED=false`, and the registration variables if used. The host provides `PORT`.
+5. In Supabase URL Configuration, set the Site URL to the new `https://…` address and add `https://…/**` to Redirect URLs.
+6. Open `https://…/api/health`, then the site. Do not set `EGGTRACK_ENVIRONMENT=staging` — that mode is reserved for a separate staging Supabase project and intentionally refuses to start until that setup is reviewed.
+
+## 8. Database files
+
+- `supabase/initial_schema_reviewed.sql` — empty-database installation only. **Do not run `supabase/Supabase.sql` or the initial schema on the live database** (they contain `DROP TABLE`).
+- `supabase/migrations/202612110001_customer_portal_orders.sql` — customer links and online orders (already installed on the EggTrack project).
+- `supabase/migrations/202612130001_employee_registration.sql` — employee self-registration (section 5).
+- `supabase/proposals/` — reviewed design drafts kept for reference.
+
+## 9. Tests and API demonstration (optional)
 
 ```powershell
 npm.cmd test --prefix backend
 npm.cmd test --prefix frontend
 npm.cmd run build --prefix frontend
-npm.cmd run verify:pool --prefix backend
 ```
 
-The first two commands run isolated tests. The production build writes to ignored `frontend/dist/`. The opt-in pool check uses the configured PostgreSQL connection to verify transaction modes and a rejected zero-row lock. It changes no farm records.
+Postman collections and guides are in `docs/` ([sign-in guide](docs/EggTrack_Postman_SignIn.md), [API design](docs/EggTrack_Final_API_Design.md)). Private Postman environments are git-ignored.
 
-1. In Postman, use **Import → Files** to import the [sign-in helper](docs/EggTrack_Postman_SignIn.postman_collection.json), [final API collection](docs/EggTrack_Final_API.postman_collection.json) and, on first setup, the [blank environment](docs/EggTrack_Final_Local.postman_environment.json).
-2. Select **EggTrack Final Local**. Before recording, enter the private local sign-in variables and send **Sign in privately with Supabase**. The helper saves the short-lived token in the active environment. [Private sign-in instructions](docs/EggTrack_Postman_SignIn.md)
-3. Send **00 GET Verified Employee** and **01 GET Egg Sizes**. Expect 200 for both. Request 02 creates a persistent expense and request 04 changes its description. Use an isolated database or obtain approval for those writes before running the full sequence. [Recording guide and expected responses](docs/EggTrack-final-implementation.md#postman-import-and-recording)
+## 10. NoSQL coursework page
 
-## Repository
-
-`backend/src/` contains the API and database adapters. `frontend/src/` contains the website. `supabase/` holds schema references and initial-installation SQL. An existing farm database requires no initialization to run these commands. Ignore local configuration, dependency directories, build outputs and scratch tools when preparing commits.
+The optional **NoSQL Database** page connects to the separate ITCC 33 coursework dataset. Keep MongoDB Community Server running and add `MONGODB_ENABLED=true`, `MONGODB_URI=mongodb://127.0.0.1:27017` and `MONGODB_DB_NAME=eggtrack_db` to `.env`, then restart the backend. Only a Farm Manager can open it. The original sample documents are read-only in the interface, and MongoDB is never used for farm totals — if it is unavailable, the rest of EggTrack keeps working. See [Phase 4A MongoDB integration](docs/EggTrack_Phase4A_MongoDB_Integration.md).

@@ -1,6 +1,7 @@
 import {escapeHtml as esc, setBusy, showStatus, renderError} from './ui.js';
 import {mountEmployeeInvitations} from './invitations.js';
 import {mountRegistrationReview} from './registration-review.js';
+import {badge, statusBadge} from './components.js';
 
 export const canManageEmployees = role => role === 'Farm Manager';
 export const employeePositions = ['Farm Manager', 'Farm Worker', 'Inventory Staff', 'Sales Staff', 'Accountant'];
@@ -60,11 +61,11 @@ export function mountEmployees(host, api, identity, {onAccessDenied = () => {}, 
   let disposeInvitation=null,disposeRegistrationReview=null;
   let disposed = false, listVersion = 0, detailVersion = 0, records = [], current = null, saving = false, query = '', hasLoaded = false;
   if (!canManageEmployees(identity.position)) { host.innerHTML = '<p class="empty">Employee administration is limited to Farm Managers.</p>'; return () => {}; }
-  host.innerHTML = `<p class="helper employee-account-note">An employee record stores work details. Supabase Auth manages the login account, which requires a verified link to the employee. Account-link status is unavailable until the invitation service checks the selected employee.</p>
+  host.innerHTML = `<p class="helper employee-account-note">An employee record stores work details and the position that decides permissions. The login itself is a Supabase Auth account; it only reaches EggTrack after it is linked to one employee record (through registration approval below). The Login column shows which records already have a linked account.</p>
     <div class="work-grid"><section class="panel form-panel"><h2>Add employee record</h2><form id="employee-create" novalidate>${fields('employee-create')}${status}<button class="button primary" type="submit">Save employee record</button></form></section>
     <section class="panel"><h2>Employee records</h2><form id="employee-filter" class="customer-search" role="search"><div class="field"><label for="employee-query">Find in loaded employees</label><input id="employee-query" type="search" maxlength="100" aria-describedby="employee-search-hint"></div><button class="button secondary" type="submit">Find</button><button class="text-button" type="button" data-clear-employees>Clear</button></form><p id="employee-search-hint" class="helper">Filters names, IDs, positions and status in the returned list only. The API returns up to 500 employees.</p><div data-employee-list aria-live="polite"></div></section></div>
     <section class="panel employee-profile" hidden><h2>Employee details</h2><div data-employee-detail></div></section>
-    <section class="panel employee-profile"><h2>Registration review</h2><div data-registration-review></div></section>`;
+    <section class="panel employee-profile employee-approvals"><h2>Registration approvals</h2><div data-registration-review></div></section>`;
   disposeRegistrationReview=mountRegistrationReview(host.querySelector('[data-registration-review]'),api,{onAccessDenied});
   const list = host.querySelector('[data-employee-list]'), search = host.querySelector('#employee-filter');
   function denied(error) {
@@ -79,7 +80,7 @@ export function mountEmployees(host, api, identity, {onAccessDenied = () => {}, 
   }
   function paintList() {
     const rows = records.filter(row => employeeMatches(row, query));
-    list.innerHTML = rows.length ? `<div class="table-wrap" role="region" aria-label="Employees" tabindex="0"><table><thead><tr><th scope="col">Employee ID</th><th scope="col">Name</th><th scope="col">Position</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead><tbody>${rows.map(row => `<tr><td>${esc(row.employee_id)}</td><td>${esc(row.fname)} ${esc(row.lname)}</td><td>${esc(row.position)}</td><td>${esc(row.status)}</td><td><button class="text-button" type="button" data-employee-id="${esc(row.employee_id)}">View / edit<span class="sr-only"> ${esc(row.employee_id)}</span></button></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No employees match this filter.</p>';
+    list.innerHTML = rows.length ? `<div class="table-wrap" role="region" aria-label="Employees" tabindex="0"><table class="employee-table"><thead><tr><th scope="col">Employee ID</th><th scope="col">Name</th><th scope="col">Position</th><th scope="col">Status</th><th scope="col">Login</th><th scope="col">Action</th></tr></thead><tbody>${rows.map(row => `<tr data-row="${esc(row.employee_id)}"${current?.employee_id === row.employee_id ? ' class="is-selected"' : ''}><td>${esc(row.employee_id)}</td><td>${esc(row.fname)} ${esc(row.lname)}</td><td>${badge(row.position, {tone: row.position === 'Farm Manager' ? 'primary' : 'neutral', dot: false})}</td><td>${statusBadge(row.status)}</td><td>${row.account_linked === undefined ? '<span aria-label="Unknown">—</span>' : row.account_linked ? badge('Linked', {tone: 'success'}) : badge('No login', {tone: 'neutral'})}</td><td><button class="text-button" type="button" data-employee-id="${esc(row.employee_id)}">View / edit<span class="sr-only"> ${esc(row.employee_id)}</span></button></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No employees match this filter.</p>';
     list.insertAdjacentHTML('beforeend', `<p class="history-count">${rows.length} ${rows.length === 1 ? 'employee' : 'employees'} shown of ${records.length} loaded${records.length >= 500 ? ' (API limit reached; additional employees may exist)' : ''}.</p>`);
   }
   async function load() {
@@ -111,6 +112,7 @@ export function mountEmployees(host, api, identity, {onAccessDenied = () => {}, 
       const {user} = await api('/employees/' + encodeURIComponent(id));
       if (disposed || ticket !== detailVersion) return;
       current = user;
+      for (const row of list.querySelectorAll('tr[data-row]')) row.classList.toggle('is-selected', row.dataset.row === user.employee_id);
       detail.innerHTML = `<p class="helper">${esc(user.employee_id)}</p><form id="employee-edit" novalidate>${fields('employee-edit', user, user.employee_id === identity.employee_id)}${status}<button class="button primary" type="submit">Save employee corrections</button></form>`;
       detail.querySelector('input').focus();
       detail.querySelector('form').addEventListener('submit', saveEdit);
@@ -137,7 +139,7 @@ export function mountEmployees(host, api, identity, {onAccessDenied = () => {}, 
       const {user} = await api('/employees', {method:'POST', body:JSON.stringify(body)});
       if (disposed) return;
       create.reset(); search.reset(); query = '';
-      showStatus(feedback, 'success', 'Employee record saved: ' + user.employee_id + '. A linked login account must be provisioned separately.');
+      showStatus(feedback, 'success', 'Employee record saved: ' + user.employee_id + '. To give this person a login, approve their registration request below once they create an account.');
       if (!await load() && !disposed) showStatus(feedback, 'warning', 'Employee saved: ' + user.employee_id + '. The list could not refresh. Retry the list before entering it again.');
     } catch (error) { if (!disposed && !denied(error)) showStatus(feedback, 'error', error.message); }
     finally { delete create.dataset.busy; setBusy(button, false); create.querySelectorAll('input,select').forEach(field => { field.disabled = false; }); }

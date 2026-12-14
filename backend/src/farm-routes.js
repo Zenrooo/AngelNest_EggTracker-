@@ -71,11 +71,17 @@ export function farmRouter(db) {
       (SELECT COALESCE(sum(quantity),0)::text FROM public.production_detail) AS produced,
       (SELECT COALESCE(sum(available_stock),0)::text FROM (SELECT DISTINCT ON(size_id) available_stock FROM public.inventory ORDER BY size_id,inventory_date DESC) i) AS available,
       (SELECT COALESCE(sum(available_stock / 30),0)::text FROM (SELECT DISTINCT ON(size_id) available_stock FROM public.inventory ORDER BY size_id,inventory_date DESC) i) AS full_trays,
+      (SELECT COALESCE(sum(available_stock % 30),0)::text FROM (SELECT DISTINCT ON(size_id) available_stock FROM public.inventory ORDER BY size_id,inventory_date DESC) i) AS loose_eggs,
       (SELECT COALESCE(sum(quantity_sold),0)::text FROM public.sale_detail) AS eggs_sold,
       (SELECT COALESCE(sum(total_amount),0)::text FROM public.sale) AS revenue,
       (SELECT COALESCE(sum(amount),0)::text FROM public.expense) AS expenses`)).rows[0];
     if(!['Farm Manager','Accountant','Sales Staff'].includes(req.employee.position)){delete row.eggs_sold;delete row.revenue;}
     if(!['Farm Manager','Accountant'].includes(req.employee.position))delete row.expenses;
+    // Revenue only counts completed sales. Open customer orders are shown separately to order managers.
+    if(['Farm Manager','Sales Staff'].includes(req.employee.position)){
+      const installed=(await db.query("SELECT to_regclass('public.customer_order') IS NOT NULL AS ok")).rows[0].ok;
+      if(installed)row.open_orders=(await db.query("SELECT count(*)::text AS n FROM public.customer_order WHERE status IN ('Pending','Confirmed')")).rows[0].n;
+    }
     res.json({summary:row});
   });
   const productionSql = `SELECT p.production_id,p.production_date::text,p.employee_id,json_agg(json_build_object('size_id',d.size_id,'quantity',d.quantity) ORDER BY d.size_id) AS lines FROM public.production p JOIN public.production_detail d USING(production_id)`;
@@ -152,6 +158,16 @@ export function farmRouter(db) {
   r.param('customerId',(_req,_res,next,value)=>{
     if(!/^CUS-\d{4}$/.test(value))throw error(400,'Use a customer ID in the format CUS-0000.');
     next();
+  });
+  // Read-only purchase history (completed sales) for one customer. Staff with sales-view access only.
+  r.get('/customers/:customerId/sales',readSales,async(req,res)=>{
+    const exists=(await db.query('SELECT 1 FROM public.customer WHERE customer_id=$1',[req.params.customerId])).rows.length;
+    if(!exists)throw error(404,'Customer not found.');
+    const {rows}=await db.query(`SELECT s.sale_no,s.sale_date::text,s.sale_type,s.total_amount::text,
+      json_agg(json_build_object('size_id',d.size_id,'size_name',z.size_name,'quantity',d.quantity_sold,'line_total',d.line_total::text) ORDER BY d.size_id) AS lines
+      FROM public.sale s JOIN public.sale_detail d USING(sale_no) JOIN public.egg_size z ON z.size_id=d.size_id
+      WHERE s.customer_id=$1 GROUP BY s.sale_no ORDER BY s.sale_date DESC,s.sale_no DESC LIMIT 200`,[req.params.customerId]);
+    res.json({sales:rows,limit:200});
   });
   r.get('/customers/:customerId',salesRole,async(req,res)=>{
     const row=(await db.query('SELECT customer_id,customer_name,contact_no FROM public.customer WHERE customer_id=$1',[req.params.customerId])).rows[0];

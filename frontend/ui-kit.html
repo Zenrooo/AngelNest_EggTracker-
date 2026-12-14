@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Component preview | EggTrack</title>
+    <!-- Development-only page (Phase 1). Not listed in vite.config.js build inputs, so it is
+         never part of the production build or SERVE_FRONTEND hosting. -->
+    <style>
+      body { margin: 0; }
+      .kit { max-width: 1120px; margin: 0 auto; padding: 32px 20px 80px; }
+      .kit > section { margin-top: 48px; }
+      .kit > section > h2 { margin-bottom: 6px; }
+      .kit > section > p { margin-bottom: 16px; color: var(--color-muted); font-size: var(--text-sm); }
+      .kit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; }
+      .kit-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; }
+      .kit-swatches { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+      .kit-swatch { border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; background: var(--color-surface); font-size: var(--text-sm); }
+      .kit-swatch span { display: block; height: 56px; }
+      .kit-swatch div { padding: 8px 10px; }
+      .kit-swatch code { color: var(--color-muted); font-size: var(--text-xs); }
+      .kit-form { max-width: 420px; }
+    </style>
+  </head>
+  <body class="ui-base">
+    <div id="ui-kit"><p style="padding:24px">Loading component preview…</p></div>
+    <script type="module" src="/src/ui-kit.js"></script>
+  </body>
+</html>

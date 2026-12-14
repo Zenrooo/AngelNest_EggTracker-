@@ -1,0 +1,82 @@
+/* My Account (/customer-portal): left sub-nav (a row of tabs on small screens) and section panel.
+   Built on tokens.css + components.css + order-card.css. The build may load this file before
+   those, so rules that override a component must be more specific than it. */
+
+[data-acct-main]:focus { outline: none; }
+.acct-loading { max-width: 1120px; margin: 0 auto; padding: var(--space-10) var(--space-5); }
+.acct__wrap { max-width: 1120px; margin: 0 auto; padding: var(--space-8) var(--space-5) var(--space-12); display: grid; gap: var(--space-6); }
+.acct__intro h1 { font-size: clamp(1.75rem, 4vw, 2.25rem); }
+.acct__lead { margin-top: var(--space-1); color: var(--color-muted); }
+.acct__layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--space-8); align-items: start; }
+
+/* Sub-nav */
+.acct-nav { position: sticky; top: calc(68px + var(--space-4)); }
+.acct-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.acct-nav .acct-nav__link { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-height); padding: 0 var(--space-3); border-left: 3px solid transparent; border-radius: var(--radius-sm); color: var(--color-ink); font-weight: var(--weight-semibold); text-decoration: none; }
+.acct-nav .acct-nav__link:hover { background: var(--color-primary-soft); color: var(--color-primary-strong); }
+.acct-nav .acct-nav__link[aria-current="page"] { background: var(--color-surface); border-left-color: var(--color-primary); color: var(--color-primary-strong); box-shadow: var(--shadow-1); }
+.acct-nav .acct-nav__link:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.acct-nav__link .ui-icon { color: var(--color-muted); }
+.acct-nav__link[aria-current="page"] .ui-icon { color: var(--color-primary-strong); }
+
+/* Section panel */
+.acct__panel { min-width: 0; display: grid; align-content: start; gap: var(--space-5); padding: var(--space-6); background: var(--color-surface); border: var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-1); }
+.acct__panel h2 { font-size: var(--text-2xl); }
+.acct__panel h2:focus { outline: none; }
+.acct__panel-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3); }
+.acct__sub { margin-top: var(--space-1); font-size: var(--text-sm); color: var(--color-muted); }
+.acct__note { font-size: var(--text-sm); color: var(--color-muted); }
+.acct__block { display: grid; gap: var(--space-3); }
+.acct__block-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.acct__block-head h3 { font-size: var(--text-lg); }
+.acct .ui-stat-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.acct .acct-latest { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
+.acct .ui-empty { border: 1px dashed var(--color-border); border-radius: var(--radius-md); }
+
+/* Orders: status filter */
+.acct-filter { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.acct-filter .acct-filter__btn { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control-height-sm); padding: 0 var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius-round); background: var(--color-surface); color: var(--color-ink); font: var(--weight-semibold) var(--text-sm) var(--font-body); cursor: pointer; }
+.acct-filter .acct-filter__btn:hover { background: var(--color-surface-muted); }
+.acct-filter .acct-filter__btn[aria-pressed="true"] { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.acct-filter .acct-filter__btn:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.acct-filter__count { min-width: 22px; padding: 0 6px; border-radius: var(--radius-round); background: var(--color-surface-muted); color: var(--color-ink); font-size: var(--text-xs); text-align: center; }
+.acct-filter__btn[aria-pressed="true"] .acct-filter__count { background: #fff; color: var(--color-primary-strong); }
+
+/* Profile */
+.acct-profile { max-width: 560px; margin: 0; border: var(--border); border-radius: var(--radius-sm); }
+.acct-profile > div { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: var(--border); }
+.acct-profile > div:last-child { border-bottom: 0; }
+.acct-profile dt { font-size: var(--text-sm); color: var(--color-muted); }
+.acct-profile dd { margin: 0; font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+
+/* Security: kept small */
+.acct .acct-security { max-width: 420px; }
+
+/* Small screens: the sub-nav becomes a scrollable row of tabs */
+@media (max-width: 860px) {
+  .acct__wrap { padding: var(--space-6) var(--space-4) var(--space-10); gap: var(--space-4); }
+  .acct__layout { grid-template-columns: 1fr; gap: var(--space-4); }
+  .acct-nav { position: static; margin-inline: calc(var(--space-4) * -1); border-bottom: var(--border); }
+  .acct-nav ul { display: flex; gap: 0; overflow-x: auto; padding-inline: var(--space-4); scrollbar-width: thin; }
+  .acct-nav .acct-nav__link { white-space: nowrap; border-left: 0; border-bottom: 3px solid transparent; border-radius: 0; }
+  .acct-nav .acct-nav__link[aria-current="page"] { background: none; border-bottom-color: var(--color-primary); box-shadow: none; }
+  .acct__panel { padding: var(--space-4); }
+  .acct-profile > div { grid-template-columns: 1fr; gap: 2px; }
+}
+
+/* Purchase history items: one line per egg size */
+.acct .acct-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.acct .acct-items__size { font-weight: var(--weight-semibold); }
+
+/* Purchase history: the table becomes one card per purchase on phones */
+@media (max-width: 640px) {
+  .acct .acct-table td[data-label="Items"] { align-items: flex-start; }
+  .acct .acct-items { justify-items: end; }
+  .acct .acct-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .acct .acct-table, .acct .acct-table tbody, .acct .acct-table tr, .acct .acct-table td { display: block; width: 100%; }
+  .acct .acct-table tr { padding: var(--space-3) var(--space-4); border-bottom: var(--border); }
+  .acct .acct-table tbody tr:last-child { border-bottom: 0; }
+  .acct .acct-table td { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) 0; border: 0; white-space: normal; text-align: right; }
+  .acct .acct-table td::before { content: attr(data-label); font-weight: var(--weight-semibold); color: var(--color-muted); text-align: left; }
+  .acct .acct-table tbody tr:hover td { background: none; }
+}

@@ -60,7 +60,7 @@ export function customerRouter(db, auth) {
   router.use((req, res, next) => req.customer ? next() : fail(res, 403, 'CUSTOMER_PROFILE_REQUIRED', 'Complete your customer profile before continuing.'));
   router.get('/me', async (req, res) => res.json({customer:req.customer,purchases:await customerPurchases(db,req.authUser.id,req.customer.customer_id),limit:100}));
   router.get('/orders', async (req, res) => {
-    const { rows } = await db.query(`SELECT o.order_id,o.created_at::date::text AS created_at,o.status,o.notes,o.total_amount::text,
+    const { rows } = await db.query(`SELECT o.order_id,(o.created_at AT TIME ZONE 'Asia/Manila')::date::text AS created_at,o.status,o.notes,o.total_amount::text,
       json_agg(json_build_object('size_id',d.size_id,'size_name',s.size_name,'trays',d.trays,'eggs',d.quantity_eggs,'unit_price',d.unit_price::text,'line_total',d.line_total::text) ORDER BY d.size_id) AS items
       FROM public.customer_order o JOIN public.customer_order_detail d USING(order_id) JOIN public.egg_size s USING(size_id)
       WHERE o.customer_id=$1 AND EXISTS (SELECT 1 FROM public.customer_auth_link l WHERE l.customer_id=o.customer_id AND l.auth_user_id=$2) GROUP BY o.order_id ORDER BY o.created_at DESC LIMIT 100`, [req.customer.customer_id,req.authUser.id]);

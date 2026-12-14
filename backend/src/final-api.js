@@ -32,9 +32,23 @@ export function finalDatabase(env, root) {
     close: () => pool.end(),
   };
 }
-export function createFinalApp(db, auth, {invitations = {},registrations = {},corsOrigins=[],nosql=null} = {}) {
+// Browser routes handled by the staff single-page app (index.html).
+export const spaRoutes = ['/register', '/register/confirm', '/register/status', '/invite/accept', '/customer-portal'];
+export function createFinalApp(db, auth, {invitations = {},registrations = {},corsOrigins=[],nosql=null,frontendDir=null,trustProxy=false} = {}) {
   const app = express();
   app.disable('x-powered-by');
+  // Only when explicitly configured: the number of reverse-proxy hops in front of this server.
+  if (trustProxy !== false) app.set('trust proxy', trustProxy);
+  if (frontendDir) {
+    // Optional single-origin hosting: serve the built Vite pages next to the API.
+    const headers = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
+    const assets = express.static(frontendDir, { index: 'index.html', setHeaders: (res, file) => {
+      res.set(headers);
+      res.set('Cache-Control', /[\\/]assets[\\/]/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache');
+    } });
+    app.use((req, res, next) => req.path === '/api' || req.path.startsWith('/api/') ? next() : assets(req, res, next));
+    app.get(spaRoutes, (_req, res) => { res.set(headers).set('Cache-Control', 'no-cache'); res.sendFile('index.html', { root: frontendDir }); });
+  }
   if(corsOrigins.length)app.use('/api',corsMiddleware(corsOrigins));
   // Loopback deployment, same-origin Vite proxy; no permissive CORS or proxy trust.
   const requests = new Map();
@@ -49,6 +63,23 @@ export function createFinalApp(db, auth, {invitations = {},registrations = {},co
     next();
   });
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', application: 'EggTrack', mode: 'persistent' }));
+  // Public, read-only egg catalog (no login). Only sizes, prices and WHOLE trays available are
+  // returned: no raw egg counts, inventory history, staff, customer or financial data.
+  const catalogHits = new Map();
+  app.get('/api/public/catalog', async (req, res) => {
+    const now = Date.now();
+    for (const [key, value] of catalogHits) if (value.until <= now) catalogHits.delete(key);
+    const entry = catalogHits.get(req.ip) || { count: 0, until: now + 60000 };
+    catalogHits.set(req.ip, entry);
+    if (++entry.count > 30) { res.set('Retry-After', '60'); return fail(res, 429, 'RATE_LIMITED', 'Too many requests. Wait a minute and refresh.'); }
+    const { rows } = await db.query(`SELECT s.size_id, s.size_name, s.unit_price::text AS unit_price,
+        (s.unit_price * 30)::numeric(10,2)::text AS tray_price,
+        (COALESCE(i.available_stock, 0) / 30)::int AS trays_available
+      FROM public.egg_size s LEFT JOIN LATERAL (SELECT available_stock FROM public.inventory
+        WHERE size_id = s.size_id ORDER BY inventory_date DESC LIMIT 1) i ON true
+      ORDER BY s.size_id`);
+    res.json({ catalog: rows, eggs_per_tray: 30 });
+  });
   app.use('/api', invitationRouter(db,auth,invitations));
   app.use('/api', registrationRouter(db,auth,registrations));
   app.use('/api/customer', customerRouter(db,auth));
@@ -56,7 +87,9 @@ export function createFinalApp(db, auth, {invitations = {},registrations = {},co
     const { rows } = await db.query(`SELECT e.employee_id, e.fname, e.lname, e.position, e.status
       FROM public.employee_auth_link l JOIN public.employee e ON e.employee_id=l.employee_id
       WHERE l.auth_user_id=$1`, [req.authUser.id]);
-    if (rows.length !== 1 || rows[0].status !== 'Active' || !allowedRoles.includes(rows[0].position))
+    if (rows.length === 1 && rows[0].status !== 'Active')
+      return fail(res, 403, 'EMPLOYEE_INACTIVE', 'Your employee account is inactive. Contact the Farm Manager.');
+    if (rows.length !== 1 || !allowedRoles.includes(rows[0].position))
       return fail(res, 403, 'EMPLOYEE_ACCESS_DENIED', 'An active linked employee account is required.');
     req.employee = rows[0];
     next();
@@ -69,7 +102,9 @@ export function createFinalApp(db, auth, {invitations = {},registrations = {},co
   app.use(['/api/users', '/api/employees'], permit('users'), employeeRouter(db));
   app.get('/api/egg-sizes', async (_req, res) => res.json({ eggSizes: (await db.query('SELECT size_id,size_name,unit_price FROM public.egg_size ORDER BY size_id')).rows }));
   app.get('/api/production', async (_req, res) => res.json({ production: (await db.query('SELECT p.production_id,p.production_date::text,p.employee_id,d.size_id,d.quantity FROM public.production p JOIN public.production_detail d USING(production_id) ORDER BY p.production_date DESC,p.production_id LIMIT 1000')).rows }));
-  app.get('/api/inventory', async (_req, res) => res.json({ inventory: (await db.query('SELECT DISTINCT ON(size_id) size_id,inventory_date::text,available_stock FROM public.inventory ORDER BY size_id,inventory_date DESC')).rows }));
+  // Latest inventory record per egg size (one row per size). Starting, produced and sold are that
+  // record's own figures, not all-time totals; available_stock = starting + produced - sold (ck_inventory_formula).
+  app.get('/api/inventory', async (_req, res) => res.json({ inventory: (await db.query('SELECT DISTINCT ON(i.size_id) i.size_id,s.size_name,i.inventory_date::text,i.starting_stock,i.quantity_produced,i.quantity_sold,i.available_stock FROM public.inventory i JOIN public.egg_size s ON s.size_id=i.size_id ORDER BY i.size_id,i.inventory_date DESC')).rows }));
   app.get('/api/sales', permit('sales'), async (_req, res) => res.json({ sales: (await db.query('SELECT sale_no,sale_date::text,sale_type,customer_id,employee_id,total_amount FROM public.sale ORDER BY sale_date DESC,sale_no LIMIT 500')).rows }));
   app.get('/api/expense-categories', permit('expenses'), async (_req, res) => res.json({ categories: (await db.query('SELECT category_id,category_name FROM public.expense_category ORDER BY category_id')).rows }));
   app.use('/api/expenses', permit('expenses'));
