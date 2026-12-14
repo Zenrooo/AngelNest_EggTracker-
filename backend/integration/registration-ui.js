@@ -56,7 +56,7 @@ async function signin(page,index=0){
 }
 async function signup(page,index){
  await page.goto(base);await page.getByRole('link',{name:'Create Account',exact:true}).click();await page.locator('#register-fname').fill('Applicant');await page.locator('#register-lname').fill('Fixture');await page.locator('#register-email').fill(users[index].email);await page.locator('#register-password').fill('fixture-password');await page.locator('#register-confirmation').fill('fixture-password');
- await page.locator('#registration-form').evaluate(f=>{f.requestSubmit();f.requestSubmit();});await page.getByRole('heading',{name:'Check your email',exact:true}).waitFor();
+ await page.locator('#registration-form').evaluate(f=>{f.requestSubmit();f.requestSubmit();});await page.getByRole('heading',{name:'Email verification required',exact:true}).waitFor();
 }
 async function verify(page,index){
  users[index].email_confirmed_at='2026-12-11T00:00:00Z';
@@ -117,7 +117,7 @@ try{
  manager.page.once('dialog',d=>d.accept());await manager.page.getByRole('button',{name:'Reject registration',exact:true}).click();await manager.page.getByText('Registration rejected.',{exact:true}).waitFor();
  await rejected.page.getByRole('button',{name:'Check approval status',exact:true}).click();await rejected.page.getByText('Your registration was rejected. Contact the Farm Manager for assistance.',{exact:true}).waitFor();assert.equal(await rejected.page.locator('nav').count(),0);
  // Rejected identities stay authenticated and see status after normal sign-in, not an Auth error.
- await rejected.page.getByRole('button',{name:'Return to sign in',exact:true}).click();await signin(rejected.page,2);await rejected.page.getByText('Your registration was rejected. Contact the Farm Manager for assistance.',{exact:true}).waitFor();
+ await rejected.page.getByRole('button',{name:'Sign out and return',exact:true}).click();await signin(rejected.page,2);await rejected.page.getByText('Your registration was rejected. Contact the Farm Manager for assistance.',{exact:true}).waitFor();
  await pg.query("UPDATE employee SET status='Inactive' WHERE employee_id='EMP-0002'");await page.reload();await page.getByText('Your linked employee access is unavailable. Contact the Farm Manager.',{exact:true}).waitFor();assert.equal(await page.locator('nav').count(),0);
  await applicant.context.close();await rejected.context.close();await manager.context.close();console.log('PASS: rejection remains denied across login; inactive approved employee has no protected navigation');
  await start(false);const disabled=await pageFor();await disabled.page.goto(base);await disabled.page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();

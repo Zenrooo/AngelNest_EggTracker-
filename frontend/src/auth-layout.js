@@ -105,6 +105,23 @@ export function validateForm(form) {
   first?.focus();
   return !first;
 }
+// Inline messages from a page's own validation: messages maps input names to text. Every named
+// input is updated (a missing name clears it). Returns the first invalid input, or null.
+export function showFieldErrors(form, messages = {}) {
+  let first = null;
+  for (const input of form.querySelectorAll('input[name]')) {
+    const message = messages[input.name] || '';
+    setFieldError(input, message);
+    if (message && !first) first = input;
+  }
+  return first;
+}
+// Editing a field clears its inline message; the form's own check runs again on submit.
+export function clearFieldErrorsOnInput(form) {
+  form.addEventListener('input', event => {
+    if (event.target.getAttribute?.('aria-invalid') === 'true') setFieldError(event.target, '');
+  });
+}
 // Live feedback after the first attempt: a field re-checks while it shows an error, and when it
 // is left with something typed in. Installed once per container (the container is not replaced).
 export function liveValidation(container) {

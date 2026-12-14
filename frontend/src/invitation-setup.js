@@ -1,4 +1,9 @@
 import {escapeHtml as esc,setBusy,showStatus} from './ui.js';
+import {authLayout,showFieldErrors,clearFieldErrorsOnInput} from './auth-layout.js';
+import {button,passwordField,textField} from './components.js';
+import {brand} from './config/brand.js';
+// Brand panel facts about the existing invitation flow (no marketing claims).
+const INVITATION_POINTS=['Use the email address the invitation was sent to.','The invitation links this login to one employee record.','Your permissions come from that record\u2019s position.'];
 export function setupPasswordError(password,confirmation) {
   if(password.length<8)return 'Use at least 8 characters for the new password.';
   if(password!==confirmation)return 'The passwords must match.';
@@ -6,22 +11,28 @@ export function setupPasswordError(password,confirmation) {
 }
 export function mountInvitationSetup(root,{auth,api,callback,onAccepted}) {
   let busy=false,disposed=false,passwordRequired=true,passwordUpdated=false,identity=null;
-  root.innerHTML='<main class="login-page"><section class="login-card"><div class="login-brand"><span class="brand">EggTrack</span><p>Employee account setup</p></div><h1>Employee invitation</h1><div data-setup-content></div></section></main>';
+  root.innerHTML='<div class="emp-auth">'+authLayout({title:'Create Employee Account',titleId:'invitation-title',lead:'Finish the employee invitation from the Farm Manager.',tagline:`Staff tools for ${brand.name}.`,points:INVITATION_POINTS,
+    back:{href:'/signin.html',label:'Back to sign in'},body:'<div class="emp-auth__content" data-setup-content></div>'})+'</div>';
   const content=root.querySelector('[data-setup-content]');
   function failure(message){
-    content.innerHTML='<p role="alert">'+esc(message)+'</p><button class="button secondary" type="button" data-use-account>Sign in with an existing account</button><p><a href="/index.html">Return to sign in</a></p>';
+    content.innerHTML='<p role="alert">'+esc(message)+'</p>'+button({label:'Sign in with an existing account',variant:'secondary',attrs:{'data-use-account':true}})+'<p class="auth__note"><a href="/index.html">Return to sign in</a></p>';
     content.querySelector('button').addEventListener('click',async()=>{
       try{const result=await auth?.signOut({scope:'local'});if(result?.error)throw result.error;if(!disposed)signIn();}
       catch{if(!disposed)failure('Sign-out could not be completed. Try again before changing accounts.');}
     });
   }
   function signIn(){
-    content.innerHTML='<p class="helper">Use the account that received this invitation.</p><form id="invitation-signin" novalidate><div class="field"><label for="invitation-signin-email">Email</label><input id="invitation-signin-email" name="email" type="email" autocomplete="username" required></div><div class="field"><label for="invitation-signin-password">Password</label><input id="invitation-signin-password" name="password" type="password" autocomplete="current-password" required></div><p class="form-feedback" role="status"></p><button class="button primary" type="submit">Sign in to review invitation</button></form>';
+    content.innerHTML='<p class="auth__note">Use the account that received this invitation.</p><form id="invitation-signin" class="auth-form" novalidate>'+
+      textField({id:'invitation-signin-email',name:'email',label:'Email',type:'email',required:true,attrs:{autocomplete:'username'}})+
+      passwordField({id:'invitation-signin-password',name:'password',label:'Password',autocomplete:'current-password'})+
+      '<p class="form-feedback" role="status"></p>'+button({label:'Sign in to review invitation',type:'submit',block:true})+'</form>';
+    clearFieldErrorsOnInput(content.querySelector('form'));
     content.querySelector('form').addEventListener('submit',async event=>{
       event.preventDefault();event.stopPropagation();if(busy)return;
-      const form=event.target,feedback=form.querySelector('.form-feedback'),button=form.querySelector('button');
+      const form=event.target,feedback=form.querySelector('.form-feedback'),button=form.querySelector('[type="submit"]');
       const data=Object.fromEntries(new FormData(form));
-      if(!data.email.trim() || !data.password){showStatus(feedback,'error','Enter your email and password.');return;}
+      const invalid=showFieldErrors(form,{...(!data.email.trim()?{email:'Enter your email address.'}:{}),...(!data.password?{password:'Enter your password.'}:{})});
+      if(!data.email.trim() || !data.password){showStatus(feedback,'error','Enter your email and password.');invalid?.focus();return;}
       busy=true;setBusy(button,true,'Signing in…');
       try{
         const {error}=await auth.signInWithPassword({email:data.email.trim(),password:data.password});
@@ -33,20 +44,23 @@ export function mountInvitationSetup(root,{auth,api,callback,onAccepted}) {
     });
   }
   async function review(){
-    content.innerHTML='<p role="status">Verifying your invitation…</p>';
+    content.innerHTML='<p class="auth__note" role="status">Verifying your invitation…</p>';
     try{
       const result=await api('/employee-invitations/'+callback.id+'/acceptance');
       if(disposed)return;
-      content.innerHTML='<p class="helper">Your identity is eligible for employee '+esc(result.invitation.employee_id)+'. Your employee record determines your permissions.</p><form id="invitation-setup" novalidate>'+
-        (passwordRequired?'<div class="field"><label for="setup-password">New password</label><input id="setup-password" name="password" type="password" autocomplete="new-password" aria-describedby="setup-password-hint" required><p class="field-hint" id="setup-password-hint">At least 8 characters. Additional Supabase password rules may apply.</p></div><div class="field"><label for="setup-confirm">Confirm new password</label><input id="setup-confirm" name="confirmation" type="password" autocomplete="new-password" required></div>':'<p class="helper">Your existing password will continue to work.</p>')+
-        '<p class="form-feedback" role="status"></p><button class="button primary" type="submit">Complete employee setup</button></form><p><a href="/index.html">Return to sign in</a></p>';
+      content.innerHTML='<p class="emp-auth__status" role="status">Your identity is eligible for employee '+esc(result.invitation.employee_id)+'. Your employee record determines your permissions.</p><form id="invitation-setup" class="auth-form" novalidate>'+
+        (passwordRequired?passwordField({id:'setup-password',name:'password',label:'New password',autocomplete:'new-password',hint:'At least 8 characters. Additional Supabase password rules may apply.'})+passwordField({id:'setup-confirm',name:'confirmation',label:'Confirm new password',autocomplete:'new-password'}):'<p class="auth__note">Your existing password will continue to work.</p>')+
+        '<p class="form-feedback" role="status"></p>'+button({label:'Complete employee setup',type:'submit',block:true})+'</form><p class="auth__note"><a href="/index.html">Return to sign in</a></p>';
+      clearFieldErrorsOnInput(content.querySelector('form'));
       content.querySelector('form').addEventListener('submit',async event=>{
         event.preventDefault();event.stopPropagation();if(busy)return;
-        const form=event.target,feedback=form.querySelector('.form-feedback'),button=form.querySelector('button');
+        const form=event.target,feedback=form.querySelector('.form-feedback'),button=form.querySelector('[type="submit"]');
         const data=Object.fromEntries(new FormData(form));
         if(passwordRequired&&!passwordUpdated){
           const error=setupPasswordError(data.password || '',data.confirmation || '');
-          if(error){showStatus(feedback,'error',error);return;}
+          // Inline wording differs from the message above the button, which stays as it was.
+          const invalid=showFieldErrors(form,error?((data.password||'').length<8?{password:'Choose a password with 8 or more characters.'}:{confirmation:'This does not match the new password.'}):{});
+          if(error){showStatus(feedback,'error',error);invalid?.focus();return;}
         }
         busy=true;setBusy(button,true,'Completing setup…');
         try{
@@ -61,7 +75,7 @@ export function mountInvitationSetup(root,{auth,api,callback,onAccepted}) {
           await api('/employee-invitations/'+callback.id+'/accept',{method:'POST',body:'{}'});
           identity=(await api('/users/me')).employee;
           if(disposed)return;
-          content.innerHTML='<p role="status">Employee account setup is complete. Signed in as '+esc(identity.fname)+' '+esc(identity.lname)+' ('+esc(identity.position)+').</p><button class="button primary" type="button">Open EggTrack</button>';
+          content.innerHTML='<p class="emp-auth__status" data-state="approved" role="status">Employee account setup is complete. Signed in as '+esc(identity.fname)+' '+esc(identity.lname)+' ('+esc(identity.position)+').</p>'+button({label:'Open EggTrack',block:true});
           content.querySelector('button').addEventListener('click',()=>onAccepted(identity));
         }catch(error){
           if(!disposed)showStatus(feedback,'error',(passwordUpdated?'Password saved. ':'')+error.message+' If linking could not be confirmed, refresh the page or sign in again.');
@@ -71,7 +85,7 @@ export function mountInvitationSetup(root,{auth,api,callback,onAccepted}) {
   }
   async function start(){
     if(!auth || callback.error){failure('This invitation link is invalid or expired. Ask the farm manager for help.');return;}
-    content.innerHTML='<p role="status">Checking invitation session…</p>';
+    content.innerHTML='<p class="auth__note" role="status">Checking invitation session…</p>';
     try{
       let result;
       if(callback.tokens)result=await auth.setSession(callback.tokens);

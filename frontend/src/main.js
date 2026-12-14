@@ -413,7 +413,7 @@ async function isCustomerAccount(){try{await api('/customer/me');return true;}ca
 async function accessDenial(error){
   if(error.status!==403)return '';
   if(error.code==='EMPLOYEE_INACTIVE')return 'Your employee account is inactive. Contact the Farm Manager.';
-  if(error.code==='EMPLOYEE_ACCESS_DENIED'&&await isCustomerAccount())return 'This is a customer account. Use Customer sign in instead.';
+  if(error.code==='EMPLOYEE_ACCESS_DENIED'&&await isCustomerAccount())return 'This is a customer account. Use Customer sign in instead. Employees need a separate email from customer accounts.';
   if(await openApplicant(error))return null;
   return 'Your account is not linked to an active employee yet. Ask the Farm Manager to approve your access.';
 }
