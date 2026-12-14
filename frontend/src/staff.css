@@ -221,6 +221,8 @@
 /* Sales history: the same rule; the Customer column (3rd) is the one that may wrap between words. */
 .staff .staff-main .sales-table :is(th, td):not(:nth-child(3)) { white-space: nowrap; }
 .staff .staff-main .sales-table td:nth-child(3) { min-width: 14ch; }
+/* Latest inventory records: short values on one line; the .table-wrap scrolls sideways on narrow screens. */
+.staff .staff-main .inventory-records-table :is(th, td) { overflow-wrap: normal; word-break: normal; white-space: nowrap; }
 .staff .staff-main .sales-summary { margin-top: var(--space-2); }
 .staff .staff-main .history-count { padding-top: var(--space-3); font-size: var(--text-sm); color: var(--color-muted); }
 .staff .staff-main .pagination { gap: var(--space-3); margin-top: var(--space-3); font-size: var(--text-sm); }

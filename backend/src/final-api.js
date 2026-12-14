@@ -102,7 +102,9 @@ export function createFinalApp(db, auth, {invitations = {},registrations = {},co
   app.use(['/api/users', '/api/employees'], permit('users'), employeeRouter(db));
   app.get('/api/egg-sizes', async (_req, res) => res.json({ eggSizes: (await db.query('SELECT size_id,size_name,unit_price FROM public.egg_size ORDER BY size_id')).rows }));
   app.get('/api/production', async (_req, res) => res.json({ production: (await db.query('SELECT p.production_id,p.production_date::text,p.employee_id,d.size_id,d.quantity FROM public.production p JOIN public.production_detail d USING(production_id) ORDER BY p.production_date DESC,p.production_id LIMIT 1000')).rows }));
-  app.get('/api/inventory', async (_req, res) => res.json({ inventory: (await db.query('SELECT DISTINCT ON(size_id) size_id,inventory_date::text,available_stock FROM public.inventory ORDER BY size_id,inventory_date DESC')).rows }));
+  // Latest inventory record per egg size (one row per size). Starting, produced and sold are that
+  // record's own figures, not all-time totals; available_stock = starting + produced - sold (ck_inventory_formula).
+  app.get('/api/inventory', async (_req, res) => res.json({ inventory: (await db.query('SELECT DISTINCT ON(i.size_id) i.size_id,s.size_name,i.inventory_date::text,i.starting_stock,i.quantity_produced,i.quantity_sold,i.available_stock FROM public.inventory i JOIN public.egg_size s ON s.size_id=i.size_id ORDER BY i.size_id,i.inventory_date DESC')).rows }));
   app.get('/api/sales', permit('sales'), async (_req, res) => res.json({ sales: (await db.query('SELECT sale_no,sale_date::text,sale_type,customer_id,employee_id,total_amount FROM public.sale ORDER BY sale_date DESC,sale_no LIMIT 500')).rows }));
   app.get('/api/expense-categories', permit('expenses'), async (_req, res) => res.json({ categories: (await db.query('SELECT category_id,category_name FROM public.expense_category ORDER BY category_id')).rows }));
   app.use('/api/expenses', permit('expenses'));
